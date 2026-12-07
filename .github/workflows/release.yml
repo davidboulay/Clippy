@@ -41,8 +41,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Pinned, not "whatever python3 is on the runner": the image moved to
+      # Python 3.15 and the v1.7.3 build died in its smoke test, so that
+      # release has no .dmg. mac-build.yml builds with this same version on
+      # every packaging change, so a bump is tried there first.
+      - name: Install the pinned Python
+        run: brew list python@3.14 >/dev/null 2>&1 || brew install python@3.14
+
       - name: Build .app + .dmg
-        run: ./packaging/macos/build-app.sh --dmg
+        run: PYTHON="$(brew --prefix python@3.14)/bin/python3.14" ./packaging/macos/build-app.sh --dmg
 
       - name: Upload the .dmg to the release
         env:

@@ -1,0 +1,35 @@
+name: macOS build
+
+# Build Clippy.app and launch it (build-app.sh's smoke test) whenever the mac
+# packaging changes. release.yml only runs on a tag, so until this existed a
+# broken mac build was found after the release was already public: v1.7.3
+# shipped without a .dmg because the runner's Python had moved to 3.15.
+#
+# 3.14 is what release.yml ships. 3.15 is what Homebrew's `python3` is now, so
+# it is what a plain `make mac-app` uses on a developer's Mac.
+on:
+  pull_request:
+    paths:
+      - 'packaging/macos/**'
+      - '.github/workflows/mac-build.yml'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.14', '3.15']
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Python ${{ matrix.python }}
+        run: brew list python@${{ matrix.python }} >/dev/null 2>&1 || brew install python@${{ matrix.python }}
+
+      - name: Build and smoke-test Clippy.app
+        run: PYTHON="$(brew --prefix python@${{ matrix.python }})/bin/python${{ matrix.python }}" ./packaging/macos/build-app.sh
