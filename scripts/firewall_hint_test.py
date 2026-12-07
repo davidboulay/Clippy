@@ -9,6 +9,8 @@ or even required. What it pins down:
 * an IPv6-only rule still counts (the peer may be on either family);
 * `ufw default allow incoming` needs no rule, so nothing is said;
 * an inactive ufw, and a machine with no firewall, say nothing;
+* a ufw unit that is "active" with ENABLED=no (Pop!_OS, Ubuntu) says nothing;
+* root-only rule files (the Debian family) mean "can't tell", so nothing is said;
 * the check never raises and never opens anything: it returns text or None.
 
 The bug this exists to prevent recurring: Omarchy enables ufw by default, the
@@ -18,6 +20,7 @@ and this device's own copies kept landing on it.
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -33,14 +36,20 @@ def check(label, got, want):
 
 
 def with_rules(fw, tmp: Path, v4: str = "", v6: str = "", default="DROP",
-               active=("ufw",)):
+               active=("ufw",), enabled="yes"):
     """Point the module at rule files we wrote, and fake the service state."""
     r4, r6, dflt = tmp / "user.rules", tmp / "user6.rules", tmp / "default-ufw"
+    conf = tmp / "ufw.conf"
+    for f in (r4, r6):
+        if f.exists():
+            f.chmod(0o644)
     r4.write_text(v4)
     r6.write_text(v6)
     dflt.write_text(f'DEFAULT_INPUT_POLICY="{default}"\n')
+    conf.write_text(f"ENABLED={enabled}\n")
     fw.UFW_RULES = (r4, r6)
     fw.UFW_DEFAULTS = dflt
+    fw.UFW_CONF = conf
     fw._service_active = lambda unit: unit in active
     fw._run = lambda *a, **k: None      # no firewall-cmd, no systemctl, no shelling out
 
@@ -95,11 +104,24 @@ def main() -> int:
     check("ufw inactive", fw.blocking(47823), None)
     with_rules(fw, tmp, v4="", active=())
     check("no firewall at all", fw.blocking(47823), None)
+    # Pop!_OS / Ubuntu: the unit is "active" but ufw is off, and the rules are
+    # root-only. Both used to warn, and no rule could ever clear the warning.
+    with_rules(fw, tmp, v4=OTHER_PORT, enabled="no")
+    check("unit active but ENABLED=no", fw.blocking(47823), None)
+    if os.geteuid() != 0:
+        with_rules(fw, tmp, v4=OTHER_PORT)
+        for f in fw.UFW_RULES:
+            f.chmod(0o000)
+        check("root-only rules: can't tell, say nothing", fw.blocking(47823), None)
+        with_rules(fw, tmp, v4=OTHER_PORT, v6=ALLOW)
+        fw.UFW_RULES[0].chmod(0o000)
+        check("an allow in the readable file still counts", fw.blocking(47823), None)
+        with_rules(fw, tmp, v4=OTHER_PORT)
 
     print("it stays a hint")
     with_rules(fw, tmp, v4=OTHER_PORT)
     fw.UFW_RULES = (Path("/nonexistent/user.rules"),)
-    check("unreadable rules still answer", isinstance(fw.blocking(47823), str), True)
+    check("missing rules still answer", isinstance(fw.blocking(47823), str), True)
     def boom(*a, **k):
         raise RuntimeError("firewall check exploded")
     fw.blocking = boom
