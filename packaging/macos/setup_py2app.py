@@ -47,6 +47,16 @@ OPTIONS = {
         "NSHumanReadableCopyright": "MIT",
     },
 }
+# Stdlib extension modules that py2app's module graph does not know about yet.
+# Python 3.15 moved math's integer functions into `_math_integer`; `selectors`
+# imports it, so without it the app dies at launch before any Clippy code runs
+# (the 1.6.7 crash, and the missing 1.7.3 .dmg). Named only where it exists, so
+# older Pythons build unchanged.
+import importlib.util  # noqa: E402
+for _mod in ("_math_integer",):
+    if importlib.util.find_spec(_mod) is not None:
+        OPTIONS["includes"].append(_mod)
+
 # An .icns at packaging/macos/clippy.icns is used if present.
 _icns = os.path.join(os.path.dirname(__file__), "clippy.icns")
 if os.path.exists(_icns):
