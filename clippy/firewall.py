@@ -29,10 +29,13 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-# ufw keeps its rules in world-readable files, so this needs no root. Both
-# families matter: an IPv6-only rule would not cover an IPv4 peer.
+# ufw keeps its rules in plain files. Arch ships them world-readable; Debian,
+# Ubuntu and Pop!_OS make them root-only (0640), and there we cannot tell what
+# is allowed -- see _ufw_allows. Both families matter: an IPv6-only rule would
+# not cover an IPv4 peer.
 UFW_RULES = (Path("/etc/ufw/user.rules"), Path("/etc/ufw/user6.rules"))
 UFW_DEFAULTS = Path("/etc/default/ufw")
+UFW_CONF = Path("/etc/ufw/ufw.conf")
 
 
 def _run(cmd: List[str], timeout: float = 4.0) -> Optional[str]:
@@ -51,6 +54,22 @@ def _service_active(unit: str) -> bool:
     return bool(out) and out.strip() == "active"
 
 
+def _ufw_enabled() -> bool:
+    """Whether ufw is actually filtering, not merely installed.
+
+    ufw.service is a oneshot that stays "active" after boot whether or not the
+    firewall is on: with ENABLED=no it loads nothing and exits 0. Pop!_OS and
+    Ubuntu ship exactly that, so the unit state alone warned about a firewall
+    that was not running -- and no rule the user added could clear it.
+    """
+    try:
+        text = UFW_CONF.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return True   # can't read it: fall through to the rules
+    m = re.search(r'^\s*ENABLED\s*=\s*"?(\w+)"?', text, re.MULTILINE)
+    return not m or m.group(1).lower() == "yes"
+
+
 def _ufw_drops_input() -> bool:
     """Whether ufw's default inbound policy is to drop.
 
@@ -65,17 +84,25 @@ def _ufw_drops_input() -> bool:
     return not m or m.group(1).upper() != "ACCEPT"
 
 
-def _ufw_allows(port: int) -> bool:
-    """Whether any ufw rule accepts inbound TCP on ``port``.
+def _ufw_allows(port: int) -> Optional[bool]:
+    """Whether any ufw rule accepts inbound TCP on ``port``; None if unknown.
+
+    None is "a rules file is there but we may not read it" (root-only on the
+    Debian family). That is not a closed port, and the caller stays silent: a
+    warning we cannot verify is also one the user can never dismiss.
 
     Matched off the generated iptables lines rather than the ### tuple ###
     comments, so a rule added by hand to user.rules counts too. The port may
     appear as a single --dport or inside a multiport list.
     """
+    unknown = False
     for path in UFW_RULES:
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
+        except FileNotFoundError:
+            continue            # no file, no rules
         except OSError:
+            unknown = True
             continue
         for line in text.splitlines():
             if "-j ACCEPT" not in line or "tcp" not in line:
@@ -92,7 +119,7 @@ def _ufw_allows(port: int) -> bool:
                                 return True
                         except ValueError:
                             pass
-    return False
+    return None if unknown else False
 
 
 def _firewalld_allows(port: int) -> Optional[bool]:
@@ -132,7 +159,8 @@ def find_block(port: int) -> Optional[Block]:
     """
     if sys.platform != "linux":
         return None
-    if _service_active("ufw") and _ufw_drops_input() and not _ufw_allows(port):
+    if (_service_active("ufw") and _ufw_enabled() and _ufw_drops_input()
+            and _ufw_allows(port) is False):
         cidr = _lan_cidr()
         argv = ["ufw", "allow", "from", cidr, "to", "any", "port", str(port),
                 "proto", "tcp", "comment", "Clippy LAN sync"]
