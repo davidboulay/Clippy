@@ -86,14 +86,19 @@ no input type beyond Text.
 ## 3. Send to Clippy
 
 1. **Get Clipboard**.
-2. **Get Images from Input**: input = `[Clipboard]`.
-3. **If** `[Images]` *has any value*:
-   1. **Set Variable** `Body` to `[Images]`.
+2. **Get Text from Input**: input = `[Clipboard]` (plain text: a rich-text
+   copy would otherwise arrive as RTF source).
+3. **If** `[Text]` *has any value*:
+   1. **Set Variable** `Body` to `[Text]`.
 4. **Otherwise**:
-   1. **Get Text from Input**: input = `[Clipboard]` (plain text: a rich-text
-      copy would otherwise arrive as RTF source).
-   2. **Set Variable** `Body` to `[Text]`.
+   1. **Get Images from Input**: input = `[Clipboard]`.
+   2. **Set Variable** `Body` to `[Images]`.
 5. **End If**
+
+Text first, images second: asked for an image, Shortcuts turns text into a
+picture of a printed page (seen on the first build: copied text arrived as a
+2400 × 3150 PNG).
+
 6. **Text**: `POST/iphone/v1/clip` → **Run Shortcut** *Clippy Sign* with it.
 7. **Get Dictionary Value** `base`, then `auth`, from `[Shortcut Result]`.
 8. **Get Contents of URL**: URL `[Base]/iphone/v1/clip`, Method POST,
