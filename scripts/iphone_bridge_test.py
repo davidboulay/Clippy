@@ -214,6 +214,26 @@ st, txt, _ = req("POST", "/clip", b"copied on Linux", {"Content-Type": "text/pla
 check("Already on XPS" in txt and len(copied) == before,
       "what the phone just got is not sent back (echo)")
 
+# A picture copied as a *file* (a .jpg from the file manager) reaches the phone
+# as an image, without an attachment name; on the iPhone a file pastes as its
+# name. Any other file keeps its name.
+import tempfile   # noqa: E402
+pic = os.path.join(tempfile.mkdtemp(), "wallpaper.png")
+with open(pic, "wb") as fh:
+    fh.write(PNG)
+time.sleep(0.01)
+storage.add_file_from_path(pic, "wallpaper.png", "image/png")
+st, body, hdrs = req("GET", "/clip", auth=(pid, key))
+check(st == 200 and body == PNG and hdrs.get("Content-Type") == "image/png"
+      and not hdrs.get("Content-Disposition"),
+      f"an image copied as a file goes to the phone as an image "
+      f"({hdrs.get('Content-Type')}, disposition={hdrs.get('Content-Disposition')})")
+time.sleep(0.01)
+storage.add_file_from_path(str(dest), "notes.zip", "application/zip")
+st, body, hdrs = req("GET", "/clip", auth=(pid, key))
+check(st == 200 and "notes.zip" in (hdrs.get("Content-Disposition") or ""),
+      "any other file keeps its name")
+
 # --- 5. limits ---------------------------------------------------------------------
 settings.set_value("sync_max_bytes", 1000)
 st, txt, _ = req("POST", "/clip", b"x" * 5000, {"Content-Type": "text/plain"},

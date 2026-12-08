@@ -130,8 +130,20 @@ first; files once these work.
       Clippy; don't put it on the clipboard).
    2. **Stop This Shortcut**.
 5. **End If**
-6. **Copy to Clipboard**: `[Contents of URL]`.
-7. **Show Notification**: `Copied from Clippy ✓`.
+6. **Get Type**: input = `[Contents of URL]`.
+7. **If** `[Type]` *contains* `Image`:
+   1. **Get Images from Input**: input = `[Contents of URL]`.
+   2. **Copy to Clipboard**: `[Images]`.
+8. **Otherwise**:
+   1. **Get Text from Input**: input = `[Contents of URL]`.
+   2. **Copy to Clipboard**: `[Text]`.
+9. **End If**
+10. **Show Notification**: `Copied from Clippy ✓`.
+
+Don't copy `[Contents of URL]` directly: Shortcuts keeps it as a *file* (named
+`clip`, after the URL), and an app pastes a file as its name. Seen on the
+first build: the phone pasted "clip", and the Clip automation sent that word
+back to the computer. Set every input by hand.
 
 ## 5. Triggers
 
@@ -180,6 +192,7 @@ in *Settings → iPhone* (the iPhone's row) and in `clippy iphone list`.
 | `auth` has two dots side by side (`id..nonce`) | the time is empty because `base` is empty | Clippy Sign step 3: retype the key `base` (lowercase, no space); its input is `[Link]` |
 | copied text arrives as a picture of a page | Send to Clippy asks for images first | Branch on **Get Type** (section 3) |
 | a picture of the word "Image" arrives | *Get Images* takes `[Type]`, not `[Clipboard]` | Set its input to `[Clipboard]` by hand |
+| Get from Clippy pastes `clip` or a file name | the result was copied as a file | Branch on **Get Type** before *Copy to Clipboard* (section 4) |
 | a photo arrives as text (its name) | the branch checks text instead of the type | Branch on **Get Type** (section 3) |
 | *Could not connect to the server* right away | wrong address | Safari on the phone: open `<base>/iphone/v1/time`; it must show a number. A space in the port (`47 824`) means the address was built from the number |
 | Nothing, then a timeout | firewall, or the name doesn't resolve | Settings → iPhone shows the firewall card if blocked; else use `ip_base` instead of `base` in Clippy Sign step 3 |
@@ -196,5 +209,8 @@ in *Settings → iPhone* (the iPhone's row) and in `clippy iphone list`.
 - Shortcuts converts anything it is asked for: branch on **Get Type**, never on
   what *Get Images* or *Get Text* return.
 - A new action takes the output of the action above it: set inputs by hand.
+- *Get Contents of URL* returns a file; copied as is, it pastes as its name.
+  Turn it into an image or text first. Clippy r7 sends an image copied as a
+  file (a .jpg from the file manager) as an image.
 - iPhone photos are stored sideways with an EXIF "rotate" tag; Clippy r6 turns
   them upright on arrival.

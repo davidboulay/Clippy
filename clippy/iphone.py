@@ -492,9 +492,16 @@ class Bridge:
             body = fh.read()
         self._note_given(entry.hash)
         name = entry.filename or os.path.basename(path)
-        self._record(pid, "got an image" if entry.kind == "image" else f"got {name}")
-        return (body, entry.mime or "application/octet-stream",
-                None if entry.kind == "image" else name, f"Copied from {machine} ✓")
+        mime = entry.mime or "application/octet-stream"
+        # A picture copied as a file (a .jpg from the file manager) goes to the
+        # phone as an image, not as an attachment: on the iPhone a file pastes
+        # as its name, so the photo never arrived (first real test).
+        as_image = entry.kind == "image" or (
+            mime.startswith("image/") and _image_mime(body, mime, None) is not None)
+        if as_image and entry.kind != "image":
+            mime = _image_mime(body, mime, None)
+        self._record(pid, "got an image" if as_image else f"got {name}")
+        return (body, mime, None if as_image else name, f"Copied from {machine} ✓")
 
     # -- lifecycle ------------------------------------------------------------
     def start(self) -> None:
