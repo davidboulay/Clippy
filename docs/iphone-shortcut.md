@@ -132,14 +132,24 @@ Shortcuts → Automation → **+** → *Notification* → App = Clip, Title cont
 `Clipboard Changed` → *Run Immediately*, *Notify* off. Actions:
 
 1. **Get Network Details**: *Wi-Fi* → *Network Name*.
-2. **If** `[Network Details]` *is* `<your home Wi-Fi name>` (add more with
-   *Otherwise If*, or *any* of several):
+2. **If** `[Network Details]` *has any value* (the phone is on a Wi-Fi):
    1. **Run Shortcut**: Send to Clippy.
 3. **End If**
 
-Away from home, nothing is sent and nothing fails. "Get from Clippy" won't make
-a loop: Clippy answers *Already on <computer>* for what it just gave the phone,
-and Send to Clippy stays silent on that answer.
+It sends on every Wi-Fi: home, office, a friend's. On mobile data it does
+nothing, quietly. Two limits:
+
+- On a Wi-Fi without the computer (a café), each copy shows a "couldn't
+  connect" error. Shortcuts has no "ignore errors" for *Get Contents of URL*,
+  so the condition is the only way to skip quietly. To avoid it, use *is any
+  of* with a list of your networks instead of *has any value*.
+- On the iPhone's own hotspot, the phone is not on a Wi-Fi, so the automation
+  skips. Use Back Tap there. Some office and hotel networks keep devices from
+  seeing each other; nothing gets through there.
+
+"Get from Clippy" doesn't make a loop: Clippy answers *Already on <computer>*
+for what it just gave the phone, and Send to Clippy stays silent on that
+answer.
 
 ## 6. When something fails
 
