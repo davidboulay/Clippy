@@ -4,7 +4,10 @@ Status: first build, 2026-12-08. Build these once on an iPhone, test them, then
 share them as iCloud links (that becomes step 1 in *Settings → iPhone*). Until
 then, this page is step 1.
 
-Four shortcuts. One helper does the signing, so the other three stay short:
+Four shortcuts. **Each numbered section below (1–4) is a separate shortcut:**
+in the Shortcuts app, tap **+**, give it the section's name, and add that
+section's actions. Section 5 is not a shortcut: it hooks them to Back Tap and
+the Clip app. One helper does the signing, so the other three stay short:
 
 | Shortcut | Job | Run by |
 |---|---|---|
