@@ -193,6 +193,18 @@ try:
 except urllib.error.URLError as exc:
     print(f"skip IPv6 ({exc.reason})")
 
+# --- through the daemon's IPC socket, as `clippy iphone` uses it -------------------
+from clippy import daemon, ipc   # noqa: E402
+srv = ipc.Server(handler=lambda c: None, query=daemon._sync_query(None, B))
+srv.start()
+reply = ipc.send("iphone-list")
+check(reply is not None and json.loads(reply)["phones"][0]["id"] == pid,
+      f"`clippy iphone list` reaches the bridge over IPC ({(reply or '')[:40]})")
+reply = ipc.send(f"iphone-link {pid}")
+check(reply is not None and json.loads(reply)["link"].startswith('{"clippy":1'),
+      "`clippy iphone link` over IPC")
+srv.stop()
+
 # --- removal -------------------------------------------------------------------------
 check(B.remove_phone("david's iphone") == "David's iPhone", "remove by name")
 st, txt, _ = req("GET", "/hello", auth=(pid, key))
