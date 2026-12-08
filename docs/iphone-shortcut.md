@@ -1,6 +1,7 @@
 # The Clippy shortcuts: build steps
 
-Status: first build, 2026-12-08. Build these once on an iPhone, test them, then
+Status: built and tested on a real iPhone (French iOS), 2026-12-09: link,
+text and photos work. Build these once on an iPhone, test them, then
 share them as iCloud links (that becomes step 1 in *Settings → iPhone*). Until
 then, this page is step 1.
 
@@ -86,18 +87,25 @@ no input type beyond Text.
 ## 3. Send to Clippy
 
 1. **Get Clipboard**.
-2. **Get Text from Input**: input = `[Clipboard]` (plain text: a rich-text
-   copy would otherwise arrive as RTF source).
-3. **If** `[Text]` *has any value*:
-   1. **Set Variable** `Body` to `[Text]`.
-4. **Otherwise**:
+2. **Get Type**: input = `[Clipboard]` (French: *Obtenir le type*).
+3. **If** `[Type]` *contains* `Image`:
    1. **Get Images from Input**: input = `[Clipboard]`.
    2. **Set Variable** `Body` to `[Images]`.
+4. **Otherwise**:
+   1. **Get Text from Input**: input = `[Clipboard]` (plain text: a rich-text
+      copy would otherwise arrive as RTF source).
+   2. **Set Variable** `Body` to `[Text]`.
 5. **End If**
 
-Text first, images second: asked for an image, Shortcuts turns text into a
-picture of a printed page (seen on the first build: copied text arrived as a
-2400 × 3150 PNG).
+Check the clipboard's **type**, not its content: Shortcuts converts anything
+it is asked for. *Get Images* on text returns a picture of the text laid out as
+a page (a copied command arrived as a 2400 × 3150 PNG), and *Get Text* on a
+photo returns its name ("Clipboard 9 déc. 2026 à 00.02"). *Get Type* says
+`Image` for a photo, also on a French iPhone.
+
+**Set every input by hand.** A new action takes the output of the action just
+above it. Here *Get Images* would take `[Type]` and send a picture of the word
+"Image". All three actions in steps 2–4 take `[Clipboard]`.
 
 6. **Text**: `POST/iphone/v1/clip` → **Run Shortcut** *Clippy Sign* with it.
 7. **Get Dictionary Value** `base`, then `auth`, from `[Shortcut Result]`.
