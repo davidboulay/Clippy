@@ -214,3 +214,6 @@ in *Settings → iPhone* (the iPhone's row) and in `clippy iphone list`.
   file (a .jpg from the file manager) as an image.
 - iPhone photos are stored sideways with an EXIF "rotate" tag; Clippy r6 turns
   them upright on arrival.
+- iOS keeps edited and cropped screenshots as HEIC, which many Linux apps
+  (the Claude app among them) can't paste. Clippy r8 converts HEIC on arrival:
+  PNG for a screenshot, JPEG for a camera photo (needs libheif).

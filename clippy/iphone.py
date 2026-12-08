@@ -416,6 +416,7 @@ class Bridge:
                 if self.is_echo(digest, "image"):
                     self._record(pid, "sent an image (already here)")
                     return f"Already on {machine} ✓"
+                data, mime = from_heic(data, mime)
                 data, mime = upright(data, mime)
                 eid = storage.add_image(data, mime)
                 clipboard.copy_image(data, mime)
@@ -659,6 +660,79 @@ def exif_orientation(data: bytes) -> int:
             return 1
         i += 2 + seglen
     return 1
+
+
+HEIC_MIMES = ("image/heic", "image/heif", "image/heic-sequence",
+              "image/heif-sequence")
+_PNG_MAX = 8 * 1024 * 1024   # bigger than this as PNG: it's a photo, use JPEG
+_PHOTO_HEIC = 1536 * 1024     # a HEIC bigger than this is a camera photo
+
+
+def _heic_decoder() -> Optional[list]:
+    """The command that turns a HEIC file into PNG/JPEG: libheif's tool on
+    Linux (heif-dec, called heif-convert before libheif 1.17), sips on macOS."""
+    for name in ("heif-dec", "heif-convert"):
+        path = shutil.which(name)
+        if path:
+            return [path]
+    if sys.platform == "darwin" and shutil.which("sips"):
+        return ["sips"]
+    return None
+
+
+def from_heic(data: bytes, mime: str) -> tuple:
+    """A HEIC/HEIF image turned into PNG (or JPEG for a big photo).
+
+    iOS keeps edited and cropped screenshots as HEIC, and many Linux apps
+    (the Claude app among them) can't paste it: seen on the first real test.
+    PNG keeps a screenshot's text sharp; when the PNG passes 8 MiB the image
+    is a photo and becomes a JPEG at quality 92 instead. The decoder applies
+    the HEIC's own rotation. On any failure the HEIC is kept as it came."""
+    if mime not in HEIC_MIMES:
+        return data, mime
+    cmd = _heic_decoder()
+    if cmd is None:
+        _log("a HEIC image arrived but no decoder is installed (libheif)")
+        return data, mime
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="clippy-heic-") as tmp:
+        src = os.path.join(tmp, "in.heic")
+        with open(src, "wb") as fh:
+            fh.write(data)
+
+        def run(ext: str) -> Optional[bytes]:
+            out = os.path.join(tmp, "out." + ext)
+            if cmd[0].endswith("sips"):
+                args = cmd + ["-s", "format", "jpeg" if ext == "jpg" else "png",
+                              src, "--out", out]
+            else:
+                args = cmd + (["-q", "92"] if ext == "jpg" else []) + [src, out]
+            try:
+                subprocess.run(args, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=60, check=True)
+            except (OSError, subprocess.SubprocessError):
+                return None
+            # heif-dec writes out-1.png, out-2.png… for a HEIC with several
+            # images; the first one is the picture.
+            for cand in (out, os.path.join(tmp, f"out-1.{ext}")):
+                if os.path.isfile(cand):
+                    with open(cand, "rb") as fh:
+                        return fh.read()
+            return None
+
+        # A HEIC over 1.5 MiB is a camera photo: straight to JPEG (a 24 MP
+        # photo took 5.5 s through PNG first, 2 s directly).
+        png = run("png") if len(data) <= _PHOTO_HEIC else None
+        if png and len(png) <= _PNG_MAX:
+            return png, "image/png"
+        jpg = run("jpg")
+        if jpg:
+            return jpg, "image/jpeg"
+        if png:
+            return png, "image/png"
+    _log("couldn't convert a HEIC image; kept as HEIC")
+    return data, mime
 
 
 def upright(data: bytes, mime: str) -> tuple:

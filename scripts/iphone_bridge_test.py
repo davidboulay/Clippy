@@ -190,6 +190,29 @@ if SIDEWAYS:
 else:
     print("skip: GdkPixbuf not available, orientation not tested")
 
+# A HEIC (iOS keeps edited screenshots as HEIC) lands as PNG: many Linux apps
+# can't paste HEIC. Needs libheif's heif-enc to make one, else skipped.
+import shutil as _sh, subprocess as _sp, tempfile as _tf   # noqa: E402
+if _sh.which("heif-enc") and iphone._heic_decoder() and SIDEWAYS:
+    tmp = _tf.mkdtemp()
+    src_jpg, heic = os.path.join(tmp, "s.jpg"), os.path.join(tmp, "s.heic")
+    pb64 = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 64, 64)
+    pb64.fill(0xcc3366ff)
+    pb64.savev(src_jpg, "jpeg", [], [])
+    _sp.run(["heif-enc", src_jpg, "-o", heic], stdout=_sp.DEVNULL,
+            stderr=_sp.DEVNULL, check=True)
+    got = []
+    cb.copy_image = lambda data, mime: (got.append((data, mime)), copied.append(("image", mime)))
+    st, txt, _ = req("POST", "/clip", open(heic, "rb").read(),
+                     {"Content-Type": "image/heic"}, auth=(pid, key))
+    check(st == 200 and got and got[-1][1] == "image/png"
+          and got[-1][0][:8] == b"\x89PNG\r\n\x1a\n",
+          f"HEIC screenshot lands as PNG -> {got and got[-1][1]}")
+    check(iphone.from_heic(PNG, "image/png")[0] is PNG,
+          "non-HEIC images are untouched by the HEIC step")
+else:
+    print("skip: libheif tools not installed, HEIC not tested")
+
 BIN = bytes(range(256)) * 4
 st, txt, _ = req("POST", "/clip", BIN, {"Content-Type": "application/zip",
                                         "X-Clippy-Name": "notes.zip"}, auth=(pid, key))
