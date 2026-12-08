@@ -16,6 +16,11 @@ the Clip app. One helper does the signing, so the other three stay short:
 | **Send to Clippy** | Sends the iPhone clipboard to the computer | Back Tap, or the Clip automation |
 | **Get from Clippy** | Puts the computer's latest clip on the iPhone | Back Tap |
 
+> **Type, don't paste.** Text pasted into a Shortcuts field from a web page or
+> a document keeps its formatting, and Shortcuts then fails with *"couldn't
+> convert from RTF to URL"* (seen on the first build, and with Velocity before
+> it). Type URLs, paths, keys and header names on the keyboard.
+
 Conventions below:
 
 - **Bold** = an action's name, as found in the Shortcuts search field.
@@ -141,6 +146,7 @@ in *Settings → iPhone* (the iPhone's row) and in `clippy iphone list`.
 | *this shortcut isn't linked* | the header is missing or malformed | Check the header name `X-Clippy-Auth` and the dots in step 10 |
 | *this iPhone was removed* | it was removed in Settings | Add it again, run Clippy Link |
 | *only devices on your local network* | the phone isn't on the LAN | Join the Wi-Fi or hotspot |
+| *couldn't convert from RTF to URL* | a URL part was pasted with its formatting | delete the typed part of the URL and type it by hand |
 | *Could not connect to the server* right away | wrong address | Safari on the phone: open `<base>/iphone/v1/time`; it must show a number. A space in the port (`47 824`) means the address was built from the number |
 | Nothing, then a timeout | firewall, or the name doesn't resolve | Settings → iPhone shows the firewall card if blocked; else use `ip_base` instead of `base` in Clippy Sign step 3 |
 | *too large* | over the size limit (Sync tab) | — |
