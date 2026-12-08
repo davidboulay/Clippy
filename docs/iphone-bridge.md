@@ -256,5 +256,10 @@ ships if needed):
    daemon and the headless macOS daemon. The macOS menu-bar app
    (`mac_app.py`) doesn't start it yet.
 
+Not taken: **Tailscale / use away from home** (2026-12-08). It would need the
+tailnet name in the link, accepting `100.64.0.0/10`, a firewall rule for
+`tailscale0` and a network switch in the shortcut: too specific to one setup
+for a public project. The bridge stays LAN-only.
+
 Not taken: our own iOS app (Clip-like, AltStore). Only if automatic
 Clippy → iPhone becomes important or Clip disappears; see the collective.
