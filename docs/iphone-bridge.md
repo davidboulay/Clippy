@@ -1,6 +1,9 @@
 # iPhone bridge — design
 
-Status: **proposal**, 2026-12-07. Nothing here is built yet.
+Status: **in development**, 2026-12-08. Built: the engine (`clippy/iphone.py`),
+the daemon wiring, `clippy iphone add | list | link | remove`, the self-test
+(`scripts/iphone_bridge_test.py`). Not built yet: the settings UI, the shortcut,
+the firewall scope for hotspots. Research notes: Nextcloud collective "Clippy".
 
 Goal: copy on an iPhone and paste on a Clippy machine (Linux or macOS), and the
 other way round, with a setup that takes **one screen and no typing**, and that
@@ -112,10 +115,18 @@ Each iPhone gets its own random 32-byte key at step 2, stored like a peer
 on the screen, never over the network.
 
 Requests don't send the key. They send `X-Clippy-Auth: <iphone-id>.<unix
-time>.<sha256(key ‖ time ‖ method ‖ path)>`, which a shortcut can compute with
-"Generate Hash". Clippy accepts a time within ±90 s and refuses a repeated
-hash. A captured header is useless after 90 s and can't be used for another
-request.
+time>.<nonce>.<sha256(key ‖ time ‖ nonce ‖ METHOD ‖ path)>`, which a shortcut
+can compute with "Generate Hash" (lowercase hex). The nonce is 1–64 letters or
+digits that change per request ("Random Number"): without it, two requests in
+the same second share a signature and the second is refused as a replay (the
+self-test caught this). The time is UTC unix seconds. Clippy accepts a time
+within ±90 s and refuses a repeated signature. A captured header is useless
+after 90 s and can't be used for another request or method.
+
+The body is not covered by the signature: hashing an image in Shortcuts may not
+hash the exact bytes it uploads, and a mismatch would be impossible to debug
+from the phone. An attacker on the LAN who can intercept *and* block the
+original request could swap its body. That is within the plaintext limit below.
 
 > **Honest limit:** the clip contents travel **unencrypted** on the local
 > network (Shortcuts can't encrypt). That's weaker than Clippy's peer sync,
@@ -148,6 +159,28 @@ means a new link in a Clippy release.
 Later, if needed: build the `.shortcut` file in the repo and sign it on macOS
 (`shortcuts sign`), so the shortcut is reviewable in git and served by Clippy
 itself.
+
+### 3.8 Automatic send with Clip (optional)
+
+The Clip app (TestFlight; github.com/rileytestut/Clip) posts a "Clipboard
+Changed" notification on every copy, without reading the clipboard. A personal
+automation *When I receive a notification from Clip* runs the shortcut, and
+Shortcuts reads the clipboard ("Always Allow"). That makes iPhone → Clippy
+automatic. What the bridge does for it:
+
+- **Echo**: a clip equal to what `GET /clip` handed out in the last 10 minutes,
+  or to the newest history entry, is answered "Already on <machine> ✓" and
+  dropped. Without this, "Get from Clippy" → Clip fires → the shortcut sends it
+  back → Clippy syncs it again.
+- The shortcut should check the Wi-Fi name first (Shortcuts can't catch
+  errors; away from home every copy would fail).
+- Send text as plain text: run "Get Text from Input" on the clipboard first,
+  or a rich-text copy arrives as RTF/HTML source.
+- Send images and files as the raw file (Request Body: File), not base64 JSON.
+  Clippy detects images from their bytes when the type label is missing.
+
+Clip is a dependency we don't control (a beta; builds expire after 90 days).
+The one-tap shortcut keeps working without it.
 
 ## 4. Velocity vs. the proposal
 
@@ -187,13 +220,17 @@ itself.
 Velocity Bridge stays installed until the Clippy bridge has worked for a week
 in daily use.
 
-## 6. Decisions needed
+## 6. Decisions
 
-1. **Port 47824** for the bridge, separate from sync. (Recommended: yes, it
-   keeps the HTTP code away from the encrypted protocol.)
-2. **One shortcut with two actions** (Send / Get) vs two shortcuts. (Recommended:
-   one; Back Tap can still call each action through a small wrapper.)
-3. **Replay-safe hashed header** vs a plain bearer token. (Recommended: the
-   hashed header; it costs nothing to the user, the shortcut does it.)
-4. **macOS in version 1**, or Linux first. (Recommended: engine for both, Linux
-   UI first, macOS UI in the next release.)
+Taken on 2026-12-08 (the recommended options; change them before the shortcut
+ships if needed):
+
+1. **Port 47824** for the bridge, separate from sync.
+2. **One shortcut with two actions** (Send / Get).
+3. **Replay-safe hashed header** (with a nonce, see 3.4).
+4. **Engine for both platforms, Linux first.** The engine runs in the Linux
+   daemon and the headless macOS daemon. The macOS menu-bar app
+   (`mac_app.py`) doesn't start it yet.
+
+Not taken: our own iOS app (Clip-like, AltStore). Only if automatic
+Clippy → iPhone becomes important or Clip disappears; see the collective.

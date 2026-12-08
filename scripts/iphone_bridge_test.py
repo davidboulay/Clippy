@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Self-test for the iPhone bridge (clippy/iphone.py).
+
+Plays the iOS Shortcut with plain HTTP requests against a real Bridge:
+  1. linking: the QR payload, the .local name, the 0600 phone list;
+  2. auth: good signature, wrong key, clock off, replayed request, no header,
+     removed phone -- each refused with a sentence the phone can show, and the
+     problem recorded for `clippy iphone list`;
+  3. text, image (labelled and unlabelled) and file uploads land in history and
+     on the clipboard, and are handed to sync (on_stored);
+  4. echo: a repeat, and what "Get from Clippy" just returned, are dropped;
+  5. GET /clip returns the newest clip; size cap; LAN-only sources;
+  6. the listener answers on IPv4 and, where the host has it, IPv6.
+
+Run:  PYTHONPATH=. python3 scripts/iphone_bridge_test.py
+Needs: python3-zeroconf (only for the mDNS record check)
+"""
+import os
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+_TMP_XDG = tempfile.mkdtemp(prefix="clippy-iphone-test-")
+for _var in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"):
+    os.environ[_var] = os.path.join(_TMP_XDG, _var.lower())
+    os.makedirs(os.environ[_var], exist_ok=True)
+
+sys.path.insert(0, ".")
+import pathlib                      # noqa: E402
+
+from clippy import config, iphone, settings, storage, sync   # noqa: E402
+import clippy.clipboard as cb       # noqa: E402
+
+sync._SYNC_LOG = pathlib.Path(tempfile.mkdtemp()) / "sync.log"
+
+copied = []
+cb.copy_text = lambda text: copied.append(("text", text))
+cb.copy_image = lambda data, mime: copied.append(("image", mime))
+cb.copy_file = lambda path: copied.append(("file", path))
+
+stored_ids = []
+PORT = 48071
+B = iphone.Bridge(port=PORT, state_dir=tempfile.mkdtemp(),
+                  on_stored=stored_ids.append, machine_name=lambda: "XPS")
+fails = 0
+
+
+def check(cond, label):
+    global fails
+    print(("ok   " if cond else "FAIL ") + label)
+    if not cond:
+        fails += 1
+
+
+def req(method, path, body=None, headers=None, host="127.0.0.1", auth=None, ts=None):
+    """(status, text body or bytes, headers)."""
+    url = f"http://{host}:{PORT}{iphone.API}{path}"
+    h = dict(headers or {})
+    if auth is not None:
+        pid, key = auth
+        h["X-Clippy-Auth"] = iphone.auth_header(pid, key, method,
+                                                iphone.API + path, ts=ts)
+    r = urllib.request.Request(url, data=body, method=method, headers=h)
+    try:
+        with urllib.request.urlopen(r, timeout=5) as resp:
+            data = resp.read()
+            status, hdrs = resp.status, resp.headers
+    except urllib.error.HTTPError as e:
+        data, status, hdrs = e.read(), e.code, e.headers
+    ctype = hdrs.get("Content-Type", "")
+    return status, (data.decode() if ctype.startswith("text/") else data), hdrs
+
+
+# --- 1. linking ------------------------------------------------------------
+rec = B.add_phone("David's iPhone")
+pid = rec["id"]
+import json  # noqa: E402
+link = json.loads(rec["link"])
+key = link["key"]
+check(link["host"] == B.host() and link["host"].startswith("clippy-")
+      and len(link["host"]) == len("clippy-123456.local"), f"link host {link['host']}")
+check(link["port"] == PORT and link["id"] == pid and len(key) == 64
+      and link["name"] == "XPS", "link carries port, id, 32-byte key, machine name")
+mode = os.stat(B._phones_path).st_mode & 0o777
+check(mode == 0o600, f"iphones.json is 0600 (got {oct(mode)})")
+try:
+    info = B.service_info("192.168.1.17")
+    check(info.server == B.host() + "." and info.port == PORT
+          and info.addresses == [bytes([192, 168, 1, 17])],
+          "mDNS record: own .local name, IPv4 only")
+except ImportError:
+    print("skip mDNS record (zeroconf missing)")
+
+B.start()
+time.sleep(0.2)
+
+# --- 2. auth -------------------------------------------------------------------
+st, txt, _ = req("GET", "/hello", auth=(pid, key))
+check(st == 200 and "Linked to XPS" in txt, f"hello -> {st} {txt.strip()}")
+check(B.status()["phones"][0]["linked"], "phone shows as linked")
+
+st, txt, _ = req("GET", "/hello", auth=(pid, "0" * 64))
+check(st == 401 and "wrong key" in txt, f"wrong key -> {st} {txt.strip()}")
+st, txt, _ = req("GET", "/hello", auth=(pid, key), ts=int(time.time()) - 600)
+check(st == 401 and "10 min behind" in txt, f"clock off -> {st} {txt.strip()}")
+check("clock off by 10 min" in (B.status()["phones"][0]["last_problem"] or ""),
+      "clock problem recorded for Settings")
+hdr = {"X-Clippy-Auth": iphone.auth_header(pid, key, "GET", iphone.API + "/hello")}
+st1, _, _ = req("GET", "/hello", headers=hdr)
+st2, txt, _ = req("GET", "/hello", headers=hdr)
+check(st1 == 200 and st2 == 409, f"replayed header refused ({st1}, {st2})")
+st, txt, _ = req("GET", "/hello")
+check(st == 401 and "isn't linked" in txt, f"no header -> {st}")
+st, txt, _ = req("GET", "/nope", auth=(pid, key))
+check(st == 404, f"unknown path -> {st}")
+check(B.authenticate(iphone.auth_header(pid, key, "POST", "/x"), "POST", "/x") == pid,
+      "signature covers method and path")
+try:
+    B.authenticate(iphone.auth_header(pid, key, "GET", "/x"), "POST", "/x")
+    check(False, "GET signature reused for POST is refused")
+except iphone.Refused:
+    check(True, "GET signature reused for POST is refused")
+
+# --- 3. uploads ------------------------------------------------------------------
+st, txt, _ = req("POST", "/clip", "hello from the iPhone ✨".encode(),
+                 {"Content-Type": "text/plain; charset=utf-8"}, auth=(pid, key))
+check(st == 200 and "Sent to XPS" in txt, f"text -> {st} {txt.strip()}")
+check(copied[-1] == ("text", "hello from the iPhone ✨"), "text on the clipboard")
+latest = iphone._latest_entry()
+check(latest.kind == "text" and latest.text == "hello from the iPhone ✨", "text in history")
+check(stored_ids and stored_ids[-1] == latest.id, "handed to sync (on_stored)")
+
+st, txt, _ = req("POST", "/clip", "hello from the iPhone ✨".encode(),
+                 {"Content-Type": "text/plain"}, auth=(pid, key))
+check(st == 200 and "Already on XPS" in txt, f"repeat -> {txt.strip()}")
+
+PNG = (b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + b"\x00\x00\x00\x01" * 2
+       + b"\x08\x02\x00\x00\x00" + b"\x90wS\xde" + b"\x00" * 32)
+st, txt, _ = req("POST", "/clip", PNG, {"Content-Type": "image/png"}, auth=(pid, key))
+check(st == 200 and "Image sent" in txt and copied[-1] == ("image", "image/png"),
+      f"labelled image -> {txt.strip()}")
+PNG2 = PNG + b"\x01"
+st, txt, _ = req("POST", "/clip", PNG2, {"Content-Type": "application/octet-stream"},
+                 auth=(pid, key))
+check(st == 200 and "Image sent" in txt and iphone._latest_entry().kind == "image",
+      f"unlabelled image detected from its bytes -> {txt.strip()}")
+
+BIN = bytes(range(256)) * 4
+st, txt, _ = req("POST", "/clip", BIN, {"Content-Type": "application/zip",
+                                        "X-Clippy-Name": "notes.zip"}, auth=(pid, key))
+dest = config.RECV_DIR / __import__("hashlib").sha256(BIN).hexdigest()[:32] / "notes.zip"
+check(st == 200 and "notes.zip sent" in txt and dest.is_file()
+      and copied[-1] == ("file", str(dest)), f"file -> {txt.strip()}")
+st, txt, _ = req("POST", "/clip", BIN, {"Content-Type": "application/zip",
+                                        "X-Clippy-Name": "../../evil"}, auth=(pid, key))
+check(st == 200 and not (config.RECV_DIR.parent / "evil").exists(),
+      "file name can't climb out of received/")
+
+# --- 4. echo of "Get from Clippy" ------------------------------------------------
+storage.add_text("copied on Linux", "text/plain")
+st, body, hdrs = req("GET", "/clip", auth=(pid, key))
+check(st == 200 and body == "copied on Linux"
+      and "Copied from XPS" in hdrs.get("X-Clippy-Message", ""), f"GET clip -> {body!r}")
+time.sleep(0.01)
+storage.add_text("something newer", "text/plain")
+before = len(copied)
+st, txt, _ = req("POST", "/clip", b"copied on Linux", {"Content-Type": "text/plain"},
+                 auth=(pid, key))
+check("Already on XPS" in txt and len(copied) == before,
+      "what the phone just got is not sent back (echo)")
+
+# --- 5. limits ---------------------------------------------------------------------
+settings.set_value("sync_max_bytes", 1000)
+st, txt, _ = req("POST", "/clip", b"x" * 5000, {"Content-Type": "text/plain"},
+                 auth=(pid, key))
+check(st == 413 and "too large" in txt, f"over the cap -> {st}")
+settings.set_value("sync_max_bytes", config.SYNC_MAX_DEFAULT)
+st, txt, _ = req("POST", "/clip", b"", {"Content-Type": "text/plain"}, auth=(pid, key))
+check(st == 400 and "empty" in txt, f"empty -> {st}")
+
+for addr, ok in (("192.168.1.5", True), ("10.1.2.3", True), ("172.20.10.3", True),
+                 ("127.0.0.1", True), ("::1", True), ("::ffff:192.168.1.9", True),
+                 ("fe80::1%en0", True), ("fd12::1", True),
+                 ("8.8.8.8", False), ("2001:4860::8888", False), ("::ffff:1.1.1.1", False)):
+    check(iphone.source_allowed(addr) is ok, f"source {addr} allowed={ok}")
+
+# --- 6. IPv6 -------------------------------------------------------------------------
+try:
+    st, txt, _ = req("GET", "/hello", host="[::1]", auth=(pid, key))
+    check(st == 200, "answers on IPv6 (::1) too")
+except urllib.error.URLError as exc:
+    print(f"skip IPv6 ({exc.reason})")
+
+# --- removal -------------------------------------------------------------------------
+check(B.remove_phone("david's iphone") == "David's iPhone", "remove by name")
+st, txt, _ = req("GET", "/hello", auth=(pid, key))
+check(st == 401 and "removed" in txt, f"removed phone -> {txt.strip()}")
+
+B.stop()
+print("\nALL OK" if not fails else f"\n{fails} FAILED")
+raise SystemExit(1 if fails else 0)

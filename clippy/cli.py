@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 
 _SEND_COMMANDS = {
     "toggle": "toggle",
@@ -191,6 +192,72 @@ def _cmd_peers() -> int:
     return 0
 
 
+def _ago(ts) -> str:
+    if not ts:
+        return "never"
+    secs = max(0, int(time.time() - ts))
+    if secs < 90:
+        return f"{secs} s ago"
+    if secs < 5400:
+        return f"{secs // 60} min ago"
+    if secs < 172800:
+        return f"{secs // 3600} h ago"
+    return f"{secs // 86400} days ago"
+
+
+def _show_link(link: str) -> None:
+    from . import iphone
+    print("Scan this with the Clippy shortcut on the iPhone:\n")
+    if not iphone.print_qr(link):
+        print("  (install 'qrencode' to see it as a QR code here)")
+    print(f"\nLink text (what the QR code holds; it contains the key, keep it private):\n  {link}")
+
+
+def _cmd_iphone(action: str, arg: str) -> int:
+    import json
+    from . import ipc
+    if not ipc.daemon_running():
+        print("clippy: daemon is not running.", file=sys.stderr)
+        return 1
+    cmd = {"add": "iphone-add", "list": "iphone-list", "link": "iphone-link",
+           "remove": "iphone-remove"}[action]
+    reply = ipc.send(f"{cmd} {arg}".strip())
+    if reply is None or reply.startswith("err"):
+        print(f"clippy: {reply or 'no response from daemon'}", file=sys.stderr)
+        return 1
+    data = json.loads(reply)
+    if action == "add":
+        print(f"Added {data['name']}.")
+        _show_link(data["link"])
+        from . import config, firewall
+        note = firewall.hint(config.IPHONE_PORT)
+        if note:
+            print(f"\nThe iPhone can't connect until this is fixed: {note}")
+        return 0
+    if action == "link":
+        _show_link(data["link"])
+        return 0
+    if action == "remove":
+        print(f"Removed {data['removed']}. Its shortcut can no longer connect.")
+        return 0
+    state = "listening" if data.get("running") else "not listening"
+    print(f"iPhone bridge: {state} on {data['host']} ({data['ip']}), port {data['port']}")
+    phones = data.get("phones", [])
+    if not phones:
+        print("No iPhones. Run 'clippy iphone add' to link one.")
+    for p in phones:
+        bulb = "●" if p.get("linked") else "○"
+        line = f"  {bulb} {p['name']}  [{p['id']}]  "
+        if p.get("last_contact"):
+            line += f"last: {p.get('last_action') or 'contact'}, {_ago(p['last_contact'])}"
+        else:
+            line += "not linked yet: run the shortcut and scan the code"
+        print(line)
+        if p.get("last_problem") and (p.get("last_problem_at") or 0) >= (p.get("last_contact") or 0):
+            print(f"      problem {_ago(p['last_problem_at'])}: {p['last_problem']}")
+    return 0
+
+
 def _cmd_types() -> int:
     """Dump what the clipboard is offering right now, on both channels.
 
@@ -351,6 +418,16 @@ def main(argv=None) -> int:
                         help="other device's IP address (use if mDNS discovery fails)")
     sub.add_parser("peers", help="list paired sync devices")
 
+    ip_p = sub.add_parser("iphone", help="link an iPhone through a Shortcut (iPhone bridge)")
+    ip_sub = ip_p.add_subparsers(dest="iphone_action")
+    add_p = ip_sub.add_parser("add", help="link a new iPhone (shows the QR code)")
+    add_p.add_argument("name", nargs="*", help="a name for it (default: iPhone)")
+    ip_sub.add_parser("list", help="linked iPhones and their last contact")
+    link_p = ip_sub.add_parser("link", help="show an iPhone's QR code again")
+    link_p.add_argument("id")
+    rm_p = ip_sub.add_parser("remove", help="unlink an iPhone (by id or name)")
+    rm_p.add_argument("ref", nargs="+")
+
     clear_p = sub.add_parser("clear", help="wipe clipboard history")
     clear_p.add_argument("--all", action="store_true", help="also remove pinned items")
 
@@ -374,6 +451,12 @@ def main(argv=None) -> int:
         return _cmd_pair(args.code, args.host)
     if args.command == "peers":
         return _cmd_peers()
+    if args.command == "iphone":
+        action = args.iphone_action or "list"
+        arg = {"add": " ".join(getattr(args, "name", []) or []),
+               "link": getattr(args, "id", ""),
+               "remove": " ".join(getattr(args, "ref", []) or [])}.get(action, "")
+        return _cmd_iphone(action, arg)
     if args.command == "clear":
         return _cmd_clear(args.all)
     if args.command == "setup-shortcut":

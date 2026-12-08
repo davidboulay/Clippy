@@ -78,6 +78,9 @@ jobs:
       - name: Firewall hint self-test
         run: PYTHONPATH=. python scripts/firewall_hint_test.py
 
+      - name: iPhone bridge self-test
+        run: PYTHONPATH=. python scripts/iphone_bridge_test.py
+
       - name: Sync core self-test
         run: PYTHONPATH=. python scripts/sync_selftest.py
 
