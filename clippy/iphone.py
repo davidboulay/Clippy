@@ -235,15 +235,24 @@ class Bridge:
 
     def link_text(self, pid: str) -> str:
         """Everything the Shortcut needs, as compact JSON (a QR code payload).
-        ``ip`` is a fallback for a network where .local names don't resolve."""
+
+        ``base`` is the whole address as *text*, so the Shortcut never builds
+        it: inserting the number ``port`` into text formats it for the phone's
+        region, and in French 47824 becomes "47 824", a URL that can't connect
+        (measured on the first real iPhone). ``ip_base`` is the fallback for a
+        network where .local names don't resolve."""
         with self._lock:
             phone = self._phones.get(pid)
             if phone is None:
                 raise KeyError(pid)
             key = phone["key"]
-        return json.dumps({"clippy": 1, "host": self.host(), "ip": lan_ip(),
-                           "port": self.port, "id": pid, "key": key,
-                           "name": self.machine_name()}, separators=(",", ":"))
+        ip = lan_ip()
+        return json.dumps({"clippy": 1,
+                           "base": f"http://{self.host()}:{self.port}",
+                           "ip_base": f"http://{ip}:{self.port}",
+                           "host": self.host(), "ip": ip, "port": str(self.port),
+                           "id": pid, "key": key, "name": self.machine_name()},
+                          separators=(",", ":"))
 
     def remove_phone(self, ref: str) -> Optional[str]:
         """Forget an iPhone by id or name. Returns its name, or None."""

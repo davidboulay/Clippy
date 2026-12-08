@@ -40,21 +40,22 @@ no input type beyond Text.
 1. **Get File from Folder**: Folder = *Shortcuts*, Path = `Clippy/link.json`,
    *Error If Not Found* on.
 2. **Get Dictionary from Input**: input = the file. Rename result → `Link`.
-3. **Get Dictionary Value**: *Value* for key `host` in `[Link]` → rename `Host`.
-4. **Get Dictionary Value**: key `port` in `[Link]` → `Port`.
-5. **Get Dictionary Value**: key `id` in `[Link]` → `Id`.
-6. **Get Dictionary Value**: key `key` in `[Link]` → `Key`.
-7. **Text**: `http://[Host]:[Port]` → rename `Base`.
-8. **Get Contents of URL**: URL = `[Base]/iphone/v1/time`, Method GET.
+3. **Get Dictionary Value**: *Value* for key `base` in `[Link]` → rename `Base`.
+   It is the whole address as text, e.g. `http://clippy-6fb970.local:47824`.
+   Don't build it from `host` and `port`: Shortcuts formats the number for your
+   region, and in French 47824 becomes "47 824", a URL that can't connect.
+4. **Get Dictionary Value**: key `id` in `[Link]` → `Id`.
+5. **Get Dictionary Value**: key `key` in `[Link]` → `Key`.
+6. **Get Contents of URL**: URL = `[Base]/iphone/v1/time`, Method GET.
    Rename result → `Time`. (Clippy's own clock: the phone's clock and time zone
    never matter.)
-9. **Random Number**: Minimum `100000`, Maximum `999999999` → `Nonce`.
-10. **Text**: `[Key][Time][Nonce][Shortcut Input]` (no spaces, nothing
-    between them).
-11. **Generate Hash**: Type *SHA256*, input = the Text above → `Sig`.
-12. **Text**: `[Id].[Time].[Nonce].[Sig]` (dots between) → `Auth`.
-13. **Dictionary**: add two Text items: `base` = `[Base]`, `auth` = `[Auth]`.
-14. **Stop and Output**: the Dictionary.
+7. **Random Number**: Minimum `100000`, Maximum `999999999` → `Nonce`.
+8. **Text**: `[Key][Time][Nonce][Shortcut Input]` (no spaces, nothing
+   between them).
+9. **Generate Hash**: Type *SHA256*, input = the Text above → `Sig`.
+10. **Text**: `[Id].[Time].[Nonce].[Sig]` (dots between) → `Auth`.
+11. **Dictionary**: add two Text items: `base` = `[Base]`, `auth` = `[Auth]`.
+12. **Stop and Output**: the Dictionary.
 
 ## 2. Clippy Link (run once)
 
@@ -136,9 +137,10 @@ in *Settings → iPhone* (the iPhone's row) and in `clippy iphone list`.
 
 | The phone says | Meaning | Fix |
 |---|---|---|
-| *wrong key for <computer>* | `[Key]`, `[Time]`, `[Nonce]` or the method/path text differ from what Clippy expects | Check step 10 of Clippy Sign: no spaces; Shortcut Input is exactly e.g. `POST/iphone/v1/clip` |
-| *this shortcut isn't linked* | the header is missing or malformed | Check the header name `X-Clippy-Auth` and the dots in step 12 |
+| *wrong key for <computer>* | `[Key]`, `[Time]`, `[Nonce]` or the method/path text differ from what Clippy expects | Check step 8 of Clippy Sign: no spaces; Shortcut Input is exactly e.g. `POST/iphone/v1/clip` |
+| *this shortcut isn't linked* | the header is missing or malformed | Check the header name `X-Clippy-Auth` and the dots in step 10 |
 | *this iPhone was removed* | it was removed in Settings | Add it again, run Clippy Link |
 | *only devices on your local network* | the phone isn't on the LAN | Join the Wi-Fi or hotspot |
-| Nothing, then a timeout | firewall, or the name doesn't resolve | Settings → iPhone shows the firewall card if blocked; else try the `ip` from the link instead of `host` |
+| *Could not connect to the server* right away | wrong address | Safari on the phone: open `<base>/iphone/v1/time`; it must show a number. A space in the port (`47 824`) means the address was built from the number |
+| Nothing, then a timeout | firewall, or the name doesn't resolve | Settings → iPhone shows the firewall card if blocked; else use `ip_base` instead of `base` in Clippy Sign step 3 |
 | *too large* | over the size limit (Sync tab) | — |

@@ -81,7 +81,9 @@ link = json.loads(rec["link"])
 key = link["key"]
 check(link["host"] == B.host() and link["host"].startswith("clippy-")
       and len(link["host"]) == len("clippy-123456.local"), f"link host {link['host']}")
-check(link["port"] == PORT and link["id"] == pid and len(key) == 64
+check(link["base"] == f"http://{B.host()}:{PORT}" and link["port"] == str(PORT),
+      "link carries the whole address as text (no locale-formatted port)")
+check(link["id"] == pid and len(key) == 64
       and link["name"] == "XPS", "link carries port, id, 32-byte key, machine name")
 mode = os.stat(B._phones_path).st_mode & 0o777
 check(mode == 0o600, f"iphones.json is 0600 (got {oct(mode)})")
