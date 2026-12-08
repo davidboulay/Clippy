@@ -171,11 +171,30 @@ in *Settings → iPhone* (the iPhone's row) and in `clippy iphone list`.
 
 | The phone says | Meaning | Fix |
 |---|---|---|
+| *link.json doesn't exist* | Clippy Link hasn't saved the file yet | Run Clippy Link; check Files → iCloud Drive → Shortcuts → Clippy |
 | *wrong key for <computer>* | `[Key]`, `[Time]`, `[Nonce]` or the method/path text differ from what Clippy expects | Check step 8 of Clippy Sign: no spaces; Shortcut Input is exactly e.g. `POST/iphone/v1/clip` |
 | *this shortcut isn't linked* | the header is missing or malformed | Check the header name `X-Clippy-Auth` and the dots in step 10 |
 | *this iPhone was removed* | it was removed in Settings | Add it again, run Clippy Link |
 | *only devices on your local network* | the phone isn't on the LAN | Join the Wi-Fi or hotspot |
 | *couldn't convert from RTF to URL* | a URL part was pasted with its formatting, or `base` is empty | type the URL part by hand; check `link.json` is ~300 bytes of text, not a PNG (Clippy Link step 2) |
+| `auth` has two dots side by side (`id..nonce`) | the time is empty because `base` is empty | Clippy Sign step 3: retype the key `base` (lowercase, no space); its input is `[Link]` |
+| copied text arrives as a picture of a page | Send to Clippy asks for images first | Branch on **Get Type** (section 3) |
+| a picture of the word "Image" arrives | *Get Images* takes `[Type]`, not `[Clipboard]` | Set its input to `[Clipboard]` by hand |
+| a photo arrives as text (its name) | the branch checks text instead of the type | Branch on **Get Type** (section 3) |
 | *Could not connect to the server* right away | wrong address | Safari on the phone: open `<base>/iphone/v1/time`; it must show a number. A space in the port (`47 824`) means the address was built from the number |
 | Nothing, then a timeout | firewall, or the name doesn't resolve | Settings → iPhone shows the firewall card if blocked; else use `ip_base` instead of `base` in Clippy Sign step 3 |
 | *too large* | over the size limit (Sync tab) | — |
+
+## Lessons from the first build (2026-12-08/09)
+
+- Each numbered section is its own shortcut.
+- Never build a URL from a number in Shortcuts: it is formatted for the
+  region ("47 824").
+- **Save File** with the raw scan result saves the QR code's picture. Use
+  **Get Text from Input** first.
+- Text pasted into Shortcuts fields keeps its formatting and breaks URLs.
+- Shortcuts converts anything it is asked for: branch on **Get Type**, never on
+  what *Get Images* or *Get Text* return.
+- A new action takes the output of the action above it: set inputs by hand.
+- iPhone photos are stored sideways with an EXIF "rotate" tag; Clippy r6 turns
+  them upright on arrival.
