@@ -107,6 +107,7 @@ class AppController:
 
     def __init__(self, engine=None):
         self.sync = engine  # SyncEngine or None; used by the settings Sync UI
+        self.bridge = None  # iphone.Bridge or None; used by the settings iPhone UI
         self._progress = None
         from gi.repository import Gdk, Gtk
 
@@ -604,6 +605,7 @@ def run_daemon() -> int:
     from gi.repository import GLib, Gtk  # noqa: E402
 
     controller = AppController(engine)
+    controller.bridge = bridge
 
     # Sender-side transfer progress (big media): hop onto the GTK thread.
     if engine is not None:

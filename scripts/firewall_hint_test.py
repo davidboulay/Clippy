@@ -118,6 +118,22 @@ def main() -> int:
         check("an allow in the readable file still counts", fw.blocking(47823), None)
         with_rules(fw, tmp, v4=OTHER_PORT)
 
+    print("the iPhone bridge port")
+    os.environ.pop("CLIPPY_NO_FW_HINT", None)
+    with_rules(fw, tmp, v4=ALLOW)                 # sync open, bridge not
+    b = fw.iphone_block()
+    check("bridge port closed while sync is open", b is not None and b.port, 47824)
+    cmd = b.argv[2] if b else ""
+    check("one password prompt for every private range",
+          (b.argv[:2] if b else None, cmd.count("ufw allow from")), (["sh", "-c"], 3))
+    check("the hotspot range is covered", "172.16.0.0/12" in cmd, True)
+    check("the rule says what it is for", "'Clippy iPhone bridge'" in cmd, True)
+    check("the note names the iPhone", "your iPhone" in (b.note() if b else ""), True)
+    with_rules(fw, tmp, v4="-A ufw-user-input -p tcp --dport 47824 -s 10.0.0.0/8 -j ACCEPT\n")
+    check("an existing bridge rule silences it", fw.iphone_block(), None)
+    with_rules(fw, tmp, v4=OTHER_PORT, active=())
+    check("no firewall, nothing to say", fw.iphone_block(), None)
+
     print("it stays a hint")
     with_rules(fw, tmp, v4=OTHER_PORT)
     fw.UFW_RULES = (Path("/nonexistent/user.rules"),)

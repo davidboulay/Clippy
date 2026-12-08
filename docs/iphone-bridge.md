@@ -54,6 +54,13 @@ types a URL or a token, and the address never changes, they disappear.
 
 ### 3.1 The user's view (the whole setup)
 
+Built so far (*Settings → iPhone* tab): name field + **Add iPhone** → step text,
+the QR code (rendered with `qrencode`, now a package dependency; **Copy link
+text** as a fallback), "Waiting for the iPhone…" that turns into "linked ✓"
+when the first request arrives, the firewall card, and one row per iPhone
+(bulb, last action, last problem, **Show code**, **Remove**). Step 1 (the
+published shortcut) doesn't exist yet.
+
 *Settings → Sync → **Add iPhone*** opens one screen with three steps. Each step
 turns green by itself as it completes.
 
@@ -145,10 +152,27 @@ A received clip shows the usual "From <iPhone name>" notification.
 
 ### 3.6 Firewall
 
-Reuse `firewall.py`. The bridge port needs the same treatment as 47823, with a
-wider default scope, because an iPhone hotspot is `172.20.10.0/28`, not the home
-/24: allow the RFC1918 ranges (`10/8`, `172.16/12`, `192.168/16`) to 47824
-only. Clippy still never opens a port without a click.
+Built (`firewall.iphone_block()`). The bridge port gets the same treatment as
+47823, with a wider scope, because an iPhone hotspot is `172.20.10.0/28`, not
+the home /24: the fix allows the RFC1918 ranges (`10/8`, `172.16/12`,
+`192.168/16`) to 47824 only, as **one** root command (`sh -c "ufw allow … &&
+…"`), so the user types the password once. Clippy still never opens a port
+without a click.
+
+The fix lives in the UI, not in a terminal: the *Settings → iPhone* tab shows a
+firewall card with two buttons (`FirewallCard` in `settings_window.py`, also
+used by the Sync tab now):
+
+- **Allow on my network**: runs the rule through pkexec (one password prompt).
+  Success is judged by re-reading the rules, not by the exit code.
+- **Copy command**: the fallback when pkexec fails (no polkit agent, prompt
+  dismissed, unusual setup). The same command goes on the clipboard to paste
+  into a terminal; the card then re-reads the rules every 3 s for 10 min and
+  disappears by itself once the port is open.
+
+Known gap: the check asks "does any rule allow 47824", not "from which
+sources". A rule limited to the home /24 hides the card while the hotspot
+stays blocked.
 
 ### 3.7 Shortcut distribution
 

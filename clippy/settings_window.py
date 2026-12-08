@@ -44,6 +44,169 @@ def _combo_text(mods: list, key: str) -> str:
     return "+".join(list(mods) + [shown_key]) if key else "Not set"
 
 
+def _ago(ts) -> str:
+    import time
+    secs = max(0, int(time.time() - (ts or 0)))
+    if secs < 90:
+        return "just now" if secs < 5 else f"{secs} s ago"
+    if secs < 5400:
+        return f"{secs // 60} min ago"
+    if secs < 172800:
+        return f"{secs // 3600} h ago"
+    return f"{secs // 86400} days ago"
+
+
+def _qr_pixbuf(text: str, scale: int = 5):
+    """A QR code of ``text`` as a GdkPixbuf, via qrencode; None without it."""
+    import shutil
+    import subprocess
+    exe = shutil.which("qrencode")
+    if not exe:
+        return None
+    try:
+        p = subprocess.run([exe, "-t", "PNG", "-s", str(scale), "-m", "2", "-o", "-", text],
+                           capture_output=True, timeout=5)
+        if p.returncode != 0 or not p.stdout:
+            return None
+        from gi.repository import GdkPixbuf
+        loader = GdkPixbuf.PixbufLoader.new_with_type("png")
+        loader.write(p.stdout)
+        loader.close()
+        return loader.get_pixbuf()
+    except Exception:
+        return None
+
+
+class FirewallCard:
+    """A firewall is dropping one of our ports: say so, and fix it.
+
+    Two ways out, side by side, because the first can fail on a given desktop
+    (no polkit agent, password prompt dismissed, an unusual firewall setup):
+
+    * "Allow on my network" runs the rule as root through pkexec: one password
+      prompt, nothing to type.
+    * "Copy command" puts the exact same command on the clipboard to paste into
+      a terminal. After a copy the card re-reads the rules every few seconds and
+      disappears by itself once the port is open.
+
+    Success is judged by re-reading the rules (``recheck``), never by the exit
+    code alone.
+    """
+
+    _POLL_SECONDS = 3
+    _POLL_FOR = 600          # stop watching after 10 minutes
+
+    def __init__(self, block, title: str, desc: str, recheck, on_fixed=None):
+        from . import firewall
+        self.block = block
+        self._recheck = recheck
+        self._on_fixed = on_fixed
+        self._poll = None
+        self._poll_until = 0.0
+        self._checking = False
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        card.get_style_context().add_class("fw-card")
+        t = Gtk.Label(label=title)
+        t.set_xalign(0.0)
+        t.get_style_context().add_class("fw-title")
+        card.pack_start(t, False, False, 0)
+        d = Gtk.Label(label=desc)
+        d.set_xalign(0.0)
+        d.set_line_wrap(True)
+        d.get_style_context().add_class("settings-desc")
+        card.pack_start(d, False, False, 0)
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        if firewall.can_elevate():
+            allow_btn = Gtk.Button(label="Allow on my network")
+            allow_btn.get_style_context().add_class("normal-btn")
+            allow_btn.set_tooltip_text("Asks for your password, then runs:\n"
+                                       + block.shell.replace("sudo ", ""))
+            allow_btn.connect("clicked", self._on_allow)
+            row.pack_start(allow_btn, False, False, 0)
+        copy_btn = Gtk.Button(label="Copy command")
+        copy_btn.get_style_context().add_class("normal-btn")
+        copy_btn.set_tooltip_text(block.shell)
+        copy_btn.connect("clicked", self._on_copy)
+        row.pack_start(copy_btn, False, False, 0)
+        card.pack_start(row, False, False, 0)
+
+        self.status = Gtk.Label(label="")
+        self.status.set_xalign(0.0)
+        self.status.set_line_wrap(True)
+        self.status.get_style_context().add_class("settings-desc")
+        self.status.set_no_show_all(True)     # no empty line until there's news
+        card.pack_start(self.status, False, False, 0)
+        self.widget = card
+
+    def _say(self, text: str) -> None:
+        self.status.set_text(text)
+        self.status.show()
+
+    def _on_copy(self, _btn):
+        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(self.block.shell, -1)
+        self._say("Copied. Paste it into a terminal and enter your password. "
+                  "This card goes away by itself once the port is open.")
+        self._watch()
+
+    def _on_allow(self, btn):
+        from . import firewall
+        btn.set_sensitive(False)
+        self._say("Waiting for your password…")
+
+        def work():
+            err = firewall.allow(self.block)
+            still = self._recheck() if err is None else self.block
+            GLib.idle_add(self._allow_done, btn, err, still)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _allow_done(self, btn, err, still):
+        if err is None and still is None:
+            self._fixed()
+        else:
+            btn.set_sensitive(True)
+            self._say(f"Didn't work: {err or 'the port still looks closed'}. "
+                      "Use Copy command and paste it into a terminal instead.")
+        return False
+
+    def _watch(self):
+        import time
+        self._poll_until = time.time() + self._POLL_FOR
+        if self._poll is None:
+            self._poll = GLib.timeout_add_seconds(self._POLL_SECONDS, self._tick)
+
+    def _tick(self):
+        import time
+        if not self.widget.get_visible() or time.time() > self._poll_until:
+            self._poll = None
+            return False
+        if not self._checking:
+            self._checking = True
+
+            def work():
+                still = self._recheck()
+                GLib.idle_add(self._tick_done, still)
+
+            threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def _tick_done(self, still):
+        self._checking = False
+        if still is None and self.widget.get_visible():
+            self._fixed()
+        return False
+
+    def _fixed(self):
+        if self._poll is not None:
+            GLib.source_remove(self._poll)
+            self._poll = None
+        self.widget.hide()
+        if self._on_fixed is not None:
+            self._on_fixed()
+
+
 class SettingsWindow:
     def __init__(self, controller):
         self._controller = controller
@@ -163,86 +326,260 @@ class SettingsWindow:
 
     # -- firewall card ---------------------------------------------------
     def _build_firewall_card(self):
-        """Warning card + Allow / Copy buttons, or None when nothing blocks."""
+        """The sync port's firewall card, or None when nothing blocks."""
         from . import firewall
-        self._fw_block = firewall.hint_block()
-        b = self._fw_block
+        b = firewall.hint_block()
+        self._fw_block = b
         if b is None:
             return None
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        card.get_style_context().add_class("fw-card")
 
-        title = Gtk.Label(label=f"⚠  {b.name} is blocking sync")
-        title.set_xalign(0.0)
-        title.get_style_context().add_class("fw-title")
-        card.pack_start(title, False, False, 0)
-
-        desc = Gtk.Label(label=(
-            f"Your other devices can't connect to this one on TCP {b.port}, "
-            f"so pairing fails and their clips never arrive. Allow it from "
-            f"{b.scope}."))
-        desc.set_xalign(0.0)
-        desc.set_line_wrap(True)
-        desc.get_style_context().add_class("settings-desc")
-        card.pack_start(desc, False, False, 0)
-
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        if firewall.can_elevate():
-            allow_btn = Gtk.Button(label="Allow on my network")
-            allow_btn.get_style_context().add_class("normal-btn")
-            allow_btn.set_tooltip_text("Asks for your password, then runs:\n"
-                                       + b.shell.replace("sudo ", "", 1))
-            allow_btn.connect("clicked", self._on_fw_allow)
-            row.pack_start(allow_btn, False, False, 0)
-        copy_btn = Gtk.Button(label="Copy command")
-        copy_btn.get_style_context().add_class("normal-btn")
-        copy_btn.set_tooltip_text(b.shell)
-        copy_btn.connect("clicked", self._on_fw_copy)
-        row.pack_start(copy_btn, False, False, 0)
-        self._fw_status = Gtk.Label(label="")
-        self._fw_status.set_xalign(0.0)
-        self._fw_status.set_line_wrap(True)
-        self._fw_status.get_style_context().add_class("settings-desc")
-        row.pack_start(self._fw_status, True, True, 0)
-        card.pack_start(row, False, False, 0)
-        return card
-
-    def _on_fw_copy(self, _btn):
-        b = getattr(self, "_fw_block", None)
-        if b is None:
-            return
-        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(b.shell, -1)
-        self._fw_status.set_text("Copied. Paste it into a terminal.")
-
-    def _on_fw_allow(self, btn):
-        from . import firewall
-        b = getattr(self, "_fw_block", None)
-        if b is None:
-            return
-        btn.set_sensitive(False)
-        self._fw_status.set_text("Waiting for your password…")
-
-        def work():
-            err = firewall.allow(b)
-            # Trust the rules, not the exit code: re-read them.
-            still = firewall.hint_block(b.port) if err is None else b
-            GLib.idle_add(self._fw_allow_done, btn, err, still)
-
-        threading.Thread(target=work, daemon=True).start()
-
-    def _fw_allow_done(self, btn, err, still):
-        if err is None and still is None:
+        def fixed():
             self._fw_block = None
-            if self._fw_card is not None:
-                self._fw_card.hide()
             self._sync_status_lbl.set_text(
                 "Firewall rule added: pairing and incoming clips now work.")
+
+        card = FirewallCard(
+            b, f"⚠  {b.name} is blocking sync",
+            f"Your other devices can't connect to this one on TCP {b.port}, "
+            f"so pairing fails and their clips never arrive. Allow it from "
+            f"{b.scope}.",
+            recheck=lambda: firewall.hint_block(b.port), on_fixed=fixed)
+        return card.widget
+
+    # -- iPhone bridge ----------------------------------------------------
+    def _note(self, box, text, markup=False):
+        lbl = Gtk.Label()
+        if markup:
+            lbl.set_markup(text)
         else:
-            btn.set_sensitive(True)
-            self._fw_status.set_text(
-                f"Didn't work: {err or 'the port still looks closed'}. "
-                "Try Copy command instead.")
-        return False
+            lbl.set_text(text)
+        lbl.set_xalign(0.0)
+        lbl.set_line_wrap(True)
+        lbl.get_style_context().add_class("settings-desc")
+        box.pack_start(lbl, False, False, 0)
+        return lbl
+
+    def _build_iphone_section(self, body):
+        """Add / list / remove iPhones that reach Clippy through a Shortcut.
+
+        Setup is meant to need no typing and no terminal: a name, one QR code
+        to scan, and the firewall fixed from here. The steps turn green by
+        themselves as the phone checks in."""
+        self._note(body,
+                   "Copy on your iPhone and paste here, or the other way round, "
+                   "with an iOS Shortcut. Clips travel unencrypted on your local "
+                   "network; only devices on it can connect.")
+        bridge = getattr(self._controller, "bridge", None)
+        if bridge is None:
+            self._note(body, "The iPhone bridge failed to start. Restart Clippy.")
+            return
+
+        from . import firewall
+
+        def fw_fixed():
+            self._iphone_fw = None
+            self._iphone_msg.set_text("Firewall rule added: your iPhone can connect.")
+
+        b = firewall.iphone_block()
+        self._iphone_fw = b
+        if b is not None:
+            card = FirewallCard(
+                b, f"⚠  {b.name} would block your iPhone",
+                f"Your iPhone can't reach this computer on TCP {b.port} until the "
+                f"firewall allows it from {b.scope}.",
+                recheck=firewall.iphone_block, on_fixed=fw_fixed)
+            body.pack_start(card.widget, False, False, 0)
+
+        add_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self._iphone_name = Gtk.Entry()
+        self._iphone_name.set_placeholder_text("Name, e.g. David's iPhone")
+        self._iphone_name.set_max_length(60)
+        self._iphone_name.connect("activate", self._on_iphone_add)
+        add_row.pack_start(self._iphone_name, True, True, 0)
+        add_btn = Gtk.Button(label="Add iPhone")
+        add_btn.get_style_context().add_class("normal-btn")
+        add_btn.connect("clicked", self._on_iphone_add)
+        add_row.pack_start(add_btn, False, False, 0)
+        body.pack_start(add_row, False, False, 0)
+
+        # The link panel: shown after Add (or "Show code"), until linked.
+        self._iphone_setup = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self._iphone_setup.set_no_show_all(True)
+        self._iphone_step1 = self._note(self._iphone_setup, "")
+        self._iphone_qr = Gtk.Image()
+        self._iphone_qr.set_halign(Gtk.Align.CENTER)
+        self._iphone_setup.pack_start(self._iphone_qr, False, False, 0)
+        self._iphone_step2 = self._note(self._iphone_setup, "")
+        setup_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        copy_link = Gtk.Button(label="Copy link text")
+        copy_link.get_style_context().add_class("normal-btn")
+        copy_link.set_tooltip_text("What the QR code holds, for a phone that can't "
+                                   "scan it. It contains the key: keep it private.")
+        copy_link.connect("clicked", self._on_iphone_copy_link)
+        setup_btns.pack_start(copy_link, False, False, 0)
+        done = Gtk.Button(label="Done")
+        done.get_style_context().add_class("normal-btn")
+        done.connect("clicked", lambda _b: self._iphone_close_setup())
+        setup_btns.pack_end(done, False, False, 0)
+        self._iphone_setup.pack_start(setup_btns, False, False, 0)
+        body.pack_start(self._iphone_setup, False, False, 0)
+        self._iphone_linking = None      # (id, link text) while the panel is up
+
+        self._iphone_msg = self._note(body, "")
+        self._iphone_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        body.pack_start(self._iphone_box, False, False, 0)
+        self._iphone_where = self._note(body, "")
+        self._refresh_iphones()
+
+    def _on_iphone_add(self, _w):
+        bridge = getattr(self._controller, "bridge", None)
+        if bridge is None:
+            return
+        rec = bridge.add_phone(self._iphone_name.get_text())
+        try:
+            bridge.start()
+        except OSError as exc:
+            bridge.remove_phone(rec["id"])
+            self._iphone_msg.set_text(
+                f"Clippy can't listen on port {bridge.port}: {exc}. "
+                f"Another program may be using it.")
+            return
+        self._iphone_name.set_text("")
+        self._iphone_show_setup(rec["id"], rec["name"], rec["link"])
+        self._refresh_iphones()
+
+    def _iphone_show_setup(self, pid, name, link):
+        self._iphone_linking = (pid, link)
+        self._iphone_step1.set_markup(
+            f"<b>1.</b> On {GLib.markup_escape_text(name)}, install the Clippy "
+            f"shortcut. <i>(Not published yet: build it from "
+            f"docs/iphone-bridge.md for now.)</i>\n"
+            f"<b>2.</b> Run it once and scan this code:")
+        self._iphone_step2.set_text("Waiting for the iPhone…")
+        # no_show_all keeps the panel hidden through the window's show_all();
+        # lift it while the panel is up (show_all is a no-op on such a widget).
+        self._iphone_setup.set_no_show_all(False)
+        self._iphone_setup.show_all()
+        pix = _qr_pixbuf(link)
+        if pix is not None:
+            self._iphone_qr.set_from_pixbuf(pix)
+        else:
+            self._iphone_qr.hide()
+            self._iphone_step1.set_markup(
+                self._iphone_step1.get_label()
+                + "\n<i>Install qrencode to see the code, or use Copy link text.</i>")
+
+    def _iphone_close_setup(self):
+        self._iphone_linking = None
+        self._iphone_setup.hide()
+        self._iphone_setup.set_no_show_all(True)
+
+    def _on_iphone_copy_link(self, _btn):
+        if self._iphone_linking:
+            Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(
+                self._iphone_linking[1], -1)
+            self._iphone_step2.set_text("Copied. Paste it into the shortcut when "
+                                        "it asks for the code.")
+
+    def _refresh_iphones(self):
+        bridge = getattr(self._controller, "bridge", None)
+        if bridge is None or not hasattr(self, "_iphone_box"):
+            return
+        st = bridge.status()
+        for child in self._iphone_box.get_children():
+            self._iphone_box.remove(child)
+        phones = st.get("phones", [])
+        if not phones:
+            self._note(self._iphone_box, "No iPhones yet.")
+        for p in phones:
+            self._iphone_box.pack_start(self._iphone_row(p), False, False, 0)
+        self._iphone_box.show_all()
+        if self._iphone_linking:
+            pid = self._iphone_linking[0]
+            me = next((p for p in phones if p["id"] == pid), None)
+            if me is None:
+                self._iphone_close_setup()
+            elif me.get("linked"):
+                self._iphone_step2.set_markup(
+                    f"<span foreground='{self._DOT_ONLINE}'>●</span>  "
+                    f"<b>{GLib.markup_escape_text(me['name'])} is linked ✓</b>  "
+                    f"Tip: Settings → Accessibility → Touch → Back Tap runs "
+                    f"the shortcut with a double tap.")
+            elif me.get("last_problem"):
+                self._iphone_step2.set_text(f"Problem: {me['last_problem']}")
+        if phones:
+            state = (f"Listening on {st['host']} ({st['ip']}), port {st['port']}."
+                     if st.get("running") else
+                     f"Not listening: port {st['port']} may be in use. Restart Clippy.")
+            self._iphone_where.set_text(state)
+        else:
+            self._iphone_where.set_text("")
+
+    def _iphone_row(self, p):
+        import time
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        dot = Gtk.Label()
+        colour = self._DOT_ONLINE if p.get("linked") else self._DOT_OFFLINE
+        dot.set_markup(f"<span foreground='{colour}' size='large'>●</span>")
+        row.pack_start(dot, False, False, 0)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        name = Gtk.Label(label=p["name"])
+        name.set_xalign(0.0)
+        name.get_style_context().add_class("settings-label")
+        text.pack_start(name, False, False, 0)
+        if p.get("last_contact"):
+            sub = f"Last: {p.get('last_action') or 'contact'}, {_ago(p['last_contact'])}"
+        else:
+            sub = "Not linked yet"
+        problem = p.get("last_problem")
+        if problem and (p.get("last_problem_at") or 0) >= (p.get("last_contact") or 0):
+            sub += f"\nProblem {_ago(p['last_problem_at'])}: {problem}"
+        d = Gtk.Label(label=sub)
+        d.set_xalign(0.0)
+        d.set_line_wrap(True)
+        d.get_style_context().add_class("settings-desc")
+        text.pack_start(d, False, False, 0)
+        row.pack_start(text, True, True, 0)
+        rm = Gtk.Button(label="Remove")
+        rm.get_style_context().add_class("danger")
+        rm.set_valign(Gtk.Align.CENTER)
+        rm.connect("clicked", self._on_iphone_remove, p)
+        row.pack_end(rm, False, False, 0)
+        code = Gtk.Button(label="Show code")
+        code.get_style_context().add_class("normal-btn")
+        code.set_valign(Gtk.Align.CENTER)
+        code.connect("clicked", self._on_iphone_code, p)
+        row.pack_end(code, False, False, 0)
+        return row
+
+    def _on_iphone_code(self, _btn, p):
+        bridge = getattr(self._controller, "bridge", None)
+        try:
+            link = bridge.link_text(p["id"])
+        except Exception:
+            return
+        self._iphone_show_setup(p["id"], p["name"], link)
+
+    def _on_iphone_remove(self, _btn, p):
+        dialog = Gtk.MessageDialog(
+            transient_for=self.window, modal=True,
+            message_type=Gtk.MessageType.WARNING, buttons=Gtk.ButtonsType.NONE,
+            text=f"Remove “{p['name']}”?")
+        dialog.format_secondary_text(
+            "Its shortcut will stop working until you add it again.")
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        ok = dialog.add_button("Remove", Gtk.ResponseType.OK)
+        ok.get_style_context().add_class("destructive-action")
+        resp = dialog.run()
+        dialog.destroy()
+        if resp != Gtk.ResponseType.OK:
+            return
+        bridge = getattr(self._controller, "bridge", None)
+        if bridge is not None:
+            bridge.remove_phone(p["id"])
+            if not bridge.has_phones():
+                bridge.stop()
+        self._refresh_iphones()
 
     def _on_sync_size(self, combo):
         mb = int(combo.get_active_id())
@@ -551,6 +888,9 @@ class SettingsWindow:
         syncp = self._add_page(notebook, "Sync")
         self._build_sync_section(syncp, prefs)
 
+        iph = self._add_page(notebook, "iPhone")
+        self._build_iphone_section(iph)
+
         # ---- About ----------------------------------------------------
         about = self._add_page(notebook, "About")
         self._switch_row(
@@ -847,8 +1187,10 @@ class SettingsWindow:
         self.window.present()
         # Live-refresh the peer bulbs + "checked Ns ago" while the window is open,
         # so status reflects the background liveness sweeps. Cancelled on hide.
-        if getattr(self, "_sync_timer", None) is None and hasattr(self, "_peers_box"):
+        if getattr(self, "_sync_timer", None) is None and (
+                hasattr(self, "_peers_box") or hasattr(self, "_iphone_box")):
             self._refresh_peers()
+            self._refresh_iphones()
             self._sync_timer = GLib.timeout_add_seconds(2, self._sync_tick)
 
     def _sync_tick(self):
@@ -856,6 +1198,7 @@ class SettingsWindow:
             self._sync_timer = None
             return False
         self._refresh_peers()
+        self._refresh_iphones()
         return True
 
     def hide(self):
