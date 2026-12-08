@@ -5,6 +5,9 @@ protocol (it has SHA-256 but no HMAC, no encryption, no raw sockets). What a
 Shortcut *can* do is "Get Contents of URL" over plain HTTP. So the daemon
 offers that, on its own port, only once an iPhone has been added:
 
+    GET  /iphone/v1/time    this machine's unix time (no auth): the Shortcut
+                            signs with it, so the phone's clock and time zone
+                            never matter
     GET  /iphone/v1/hello   link check; answers with this machine's name
     POST /iphone/v1/clip    body = text, image or file: stored and put on the
                             clipboard, like a clip from a synced peer
@@ -690,6 +693,14 @@ def _make_handler(bridge: Bridge):
 
         def do_GET(self):
             path = self.path.split("?", 1)[0]
+            if path == API + "/time":
+                # Unauthenticated on purpose: it says nothing secret, and the
+                # signature it feeds still needs the key. LAN only, like the rest.
+                if not source_allowed(self.client_address[0]):
+                    self._say(403, "Clippy: only devices on your local network can connect.")
+                    return
+                self._reply(200, str(int(time.time())).encode())
+                return
             if path not in (API + "/hello", API + "/clip"):
                 self._say(404, "Clippy: unknown request. Update the shortcut.")
                 return

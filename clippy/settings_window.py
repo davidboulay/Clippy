@@ -391,8 +391,14 @@ class SettingsWindow:
             body.pack_start(card.widget, False, False, 0)
 
         add_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        # A real label, not only a placeholder: GTK hides the placeholder as
+        # soon as the field has focus, and in this tab it keeps focus, so the
+        # hint vanished for good after one click.
+        name_lbl = Gtk.Label(label="iPhone name")
+        name_lbl.get_style_context().add_class("settings-label")
+        add_row.pack_start(name_lbl, False, False, 0)
         self._iphone_name = Gtk.Entry()
-        self._iphone_name.set_placeholder_text("Name, e.g. David's iPhone")
+        self._iphone_name.set_placeholder_text("e.g. David's iPhone (optional)")
         self._iphone_name.set_max_length(60)
         self._iphone_name.connect("activate", self._on_iphone_add)
         add_row.pack_start(self._iphone_name, True, True, 0)
@@ -452,9 +458,9 @@ class SettingsWindow:
         self._iphone_linking = (pid, link)
         self._iphone_step1.set_markup(
             f"<b>1.</b> On {GLib.markup_escape_text(name)}, install the Clippy "
-            f"shortcut. <i>(Not published yet: build it from "
-            f"docs/iphone-bridge.md for now.)</i>\n"
-            f"<b>2.</b> Run it once and scan this code:")
+            f"shortcuts. <i>(Not published yet: build them with "
+            f"docs/iphone-shortcut.md for now.)</i>\n"
+            f"<b>2.</b> Run <b>Clippy Link</b> once and scan this code:")
         self._iphone_step2.set_text("Waiting for the iPhone…")
         # no_show_all keeps the panel hidden through the window's show_all();
         # lift it while the panel is up (show_all is a no-op on such a widget).

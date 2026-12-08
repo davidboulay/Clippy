@@ -96,6 +96,12 @@ except ImportError:
 B.start()
 time.sleep(0.2)
 
+# --- 1b. server time for the Shortcut's signature ---------------------------------
+st, txt, _ = req("GET", "/time")
+check(st == 200 and abs(int(txt) - time.time()) <= 2, f"GET /time without auth -> {txt!r}")
+st, txt, _ = req("GET", "/hello", auth=(pid, key), ts=int(txt))
+check(st == 200, "a request signed with the server's time is accepted")
+
 # --- 2. auth -------------------------------------------------------------------
 st, txt, _ = req("GET", "/hello", auth=(pid, key))
 check(st == 200 and "Linked to XPS" in txt, f"hello -> {st} {txt.strip()}")
