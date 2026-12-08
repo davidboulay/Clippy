@@ -155,6 +155,41 @@ st, txt, _ = req("POST", "/clip", PNG2, {"Content-Type": "application/octet-stre
 check(st == 200 and "Image sent" in txt and iphone._latest_entry().kind == "image",
       f"unlabelled image detected from its bytes -> {txt.strip()}")
 
+# An iPhone photo: stored sideways (40x20) with EXIF orientation 6. It must
+# land upright (20x40), without its EXIF block; an upright one is untouched.
+try:
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    pb = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 40, 20)
+    pb.fill(0x3366ccff)
+    jpg = bytes(pb.save_to_bufferv("jpeg", [], [])[1])
+    tiff = (b"MM\x00*\x00\x00\x00\x08" + b"\x00\x01"
+            + b"\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00" + b"\x00\x00\x00\x00")
+    app1 = b"Exif\x00\x00" + tiff
+    SIDEWAYS = jpg[:2] + b"\xff\xe1" + (len(app1) + 2).to_bytes(2, "big") + app1 + jpg[2:]
+except (ImportError, ValueError):
+    SIDEWAYS = None
+if SIDEWAYS:
+    check(iphone.exif_orientation(SIDEWAYS) == 6 and iphone.exif_orientation(jpg) == 1,
+          "EXIF orientation read from a JPEG (6 = sideways, none = 1)")
+    got = []
+    cb.copy_image = lambda data, mime: (got.append(data), copied.append(("image", mime)))
+    st, txt, _ = req("POST", "/clip", SIDEWAYS, {"Content-Type": "image/jpeg"},
+                     auth=(pid, key))
+    L = GdkPixbuf.PixbufLoader()
+    L.write(got[-1] if got else b"")
+    L.close()
+    out = L.get_pixbuf()
+    check(st == 200 and out and (out.get_width(), out.get_height()) == (20, 40)
+          and iphone.exif_orientation(got[-1]) == 1,
+          f"sideways iPhone photo stored upright -> {out and (out.get_width(), out.get_height())}")
+    check(iphone.upright(jpg, "image/jpeg")[0] is jpg
+          and iphone.upright(PNG, "image/png")[0] is PNG,
+          "upright photos and PNGs are kept byte for byte")
+else:
+    print("skip: GdkPixbuf not available, orientation not tested")
+
 BIN = bytes(range(256)) * 4
 st, txt, _ = req("POST", "/clip", BIN, {"Content-Type": "application/zip",
                                         "X-Clippy-Name": "notes.zip"}, auth=(pid, key))

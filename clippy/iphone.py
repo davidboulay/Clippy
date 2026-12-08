@@ -416,6 +416,7 @@ class Bridge:
                 if self.is_echo(digest, "image"):
                     self._record(pid, "sent an image (already here)")
                     return f"Already on {machine} ✓"
+                data, mime = upright(data, mime)
                 eid = storage.add_image(data, mime)
                 clipboard.copy_image(data, mime)
                 self._record(pid, "sent an image")
@@ -619,6 +620,64 @@ def _charset(content_type: str) -> Optional[str]:
             except LookupError:
                 return None
     return None
+
+
+def exif_orientation(data: bytes) -> int:
+    """The EXIF orientation of a JPEG (1 = upright), read from its APP1
+    segment without decoding the picture. 1 when there is none."""
+    import struct
+    if data[:2] != b"\xff\xd8":
+        return 1
+    i = 2
+    while i + 4 <= len(data) and data[i] == 0xFF:
+        marker, seglen = data[i + 1], struct.unpack(">H", data[i + 2:i + 4])[0]
+        if marker == 0xDA:          # start of scan: no more headers
+            break
+        seg = data[i + 4:i + 2 + seglen]
+        if marker == 0xE1 and seg[:6] == b"Exif\x00\x00":
+            t = seg[6:]
+            end = {b"MM": ">", b"II": "<"}.get(t[:2])
+            if end is None or len(t) < 8:
+                return 1
+            off = struct.unpack(end + "I", t[4:8])[0]
+            if off + 2 > len(t):
+                return 1
+            for k in range(struct.unpack(end + "H", t[off:off + 2])[0]):
+                e = off + 2 + 12 * k
+                if e + 12 > len(t):
+                    break
+                if struct.unpack(end + "H", t[e:e + 2])[0] == 0x0112:
+                    v = struct.unpack(end + "H", t[e + 8:e + 10])[0]
+                    return v if 1 <= v <= 8 else 1
+            return 1
+        i += 2 + seglen
+    return 1
+
+
+def upright(data: bytes, mime: str) -> tuple:
+    """A JPEG turned the way its EXIF tag says, re-saved without the tag.
+
+    iPhone photos are stored sideways plus "orientation 6"; many Linux apps
+    ignore the tag and paste the photo lying down. Upright photos (most of
+    them, and every screenshot) come back unchanged, byte for byte. The
+    re-saved copy drops the EXIF block, so the location of the photo doesn't
+    travel with it either. On any decoding error the original is kept."""
+    if mime != "image/jpeg" or exif_orientation(data) == 1:
+        return data, mime
+    try:
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+        loader = GdkPixbuf.PixbufLoader.new_with_type("jpeg")
+        loader.write(data)
+        loader.close()
+        pb = loader.get_pixbuf()
+        pb = pb.apply_embedded_orientation() or pb
+        ok, out = pb.save_to_bufferv("jpeg", ["quality"], ["92"])
+        return (bytes(out), mime) if ok and out else (data, mime)
+    except Exception as exc:  # keep the photo, even sideways
+        _log(f"couldn't turn the photo upright: {exc}")
+        return data, mime
 
 
 def _image_mime(data: bytes, ctype: str, sniffed: Optional[str]) -> Optional[str]:

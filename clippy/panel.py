@@ -123,6 +123,18 @@ def _relative_time(ts: float) -> str:
     return f"{delta // 86400} d ago"
 
 
+def upright_pixbuf(path: str, width: int, height: int) -> GdkPixbuf.Pixbuf:
+    """The image at ``path``, scaled into ``width`` x ``height``, the way up
+    its EXIF tag says. Phone photos are often stored sideways with an
+    "orientation" tag (6 = turn 90°); GdkPixbuf doesn't apply it by itself,
+    so an iPhone portrait showed lying down. Orientations 5–8 swap width and
+    height, so the box is swapped before scaling."""
+    pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, width, height, True)
+    if (pixbuf.get_option("orientation") or "1") in ("5", "6", "7", "8"):
+        pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, height, width, True)
+    return pixbuf.apply_embedded_orientation() or pixbuf
+
+
 def _icon_pixbuf(size: int) -> Optional[GdkPixbuf.Pixbuf]:
     for path in (config.ICON_PATH, config.BUNDLED_ICON):
         if path.exists():
@@ -236,9 +248,8 @@ class Tile(Gtk.EventBox):
     @staticmethod
     def _load_image(path: str) -> Optional[Gtk.Image]:
         try:
-            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                path, config.TILE_WIDTH - 24, config.TILE_CONTENT_HEIGHT, True
-            )
+            pixbuf = upright_pixbuf(path, config.TILE_WIDTH - 24,
+                                    config.TILE_CONTENT_HEIGHT)
         except (GLib.Error, OSError):
             return None
         image = Gtk.Image.new_from_pixbuf(pixbuf)
