@@ -489,8 +489,11 @@ class SettingsWindow:
         for child in self._iphone_box.get_children():
             self._iphone_box.remove(child)
         phones = st.get("phones", [])
-        if not phones:
-            self._note(self._iphone_box, "No iPhones yet.")
+        if not phones and not self._iphone_linking:
+            self._note(self._iphone_box,
+                       "No iPhones yet. Next: type a name for your iPhone above and "
+                       "click Add iPhone. A QR code appears; the Clippy shortcut on "
+                       "the iPhone scans it once, and that's the whole setup.")
         for p in phones:
             self._iphone_box.pack_start(self._iphone_row(p), False, False, 0)
         self._iphone_box.show_all()
