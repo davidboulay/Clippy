@@ -65,16 +65,22 @@ no input type beyond Text.
 ## 2. Clippy Link (run once)
 
 1. **Scan QR or Barcode**. Point it at the code in *Settings → iPhone*.
-2. **Set Name**: Name of `[QR/Barcode]` to `link.json`.
-3. **Save File**: `[Renamed Item]`, *Ask Where to Save* off, Destination
-   *Shortcuts*, Subpath `Clippy/`, *Overwrite If File Exists* on.
-4. **Run Shortcut**: *Clippy Sign*, input = **Text** `GET/iphone/v1/hello`
+2. **Get Text from Input**: input = `[QR/Barcode]`. Required: without it the
+   next step saves the *picture* of the code (a PNG named link.json; seen on the
+   first build) and every value read from it is empty.
+3. **Set Name**: Name of `[Text]` (from step 2, not the scan) to `link.json`.
+4. **Save File**: `[Renamed Item]`, *Ask Where to Save* off, Destination
+   *Shortcuts*, Subpath `Clippy/`, *Overwrite If File Exists* on. (If iOS
+   says the folder doesn't exist: Files → iCloud Drive → Shortcuts → New Folder
+   `Clippy`. Without *Overwrite*, iOS saves `link 2.json` and the helper keeps
+   reading the old file.)
+5. **Run Shortcut**: *Clippy Sign*, input = **Text** `GET/iphone/v1/hello`
    (add a Text action with that, before this one, and pass it as input).
-5. **Get Dictionary Value**: key `base` in `[Shortcut Result]` → `Base`.
-6. **Get Dictionary Value**: key `auth` in `[Shortcut Result]` → `Auth`.
-7. **Get Contents of URL**: URL `[Base]/iphone/v1/hello`, Method GET,
+6. **Get Dictionary Value**: key `base` in `[Shortcut Result]` → `Base`.
+7. **Get Dictionary Value**: key `auth` in `[Shortcut Result]` → `Auth`.
+8. **Get Contents of URL**: URL `[Base]/iphone/v1/hello`, Method GET,
    Headers: `X-Clippy-Auth` = `[Auth]`.
-8. **Show Result**: `[Contents of URL]`. Expect: *Linked to <computer> ✓*. The
+9. **Show Result**: `[Contents of URL]`. Expect: *Linked to <computer> ✓*. The
    computer's Settings tab turns green at the same moment.
 
 ## 3. Send to Clippy
@@ -146,7 +152,7 @@ in *Settings → iPhone* (the iPhone's row) and in `clippy iphone list`.
 | *this shortcut isn't linked* | the header is missing or malformed | Check the header name `X-Clippy-Auth` and the dots in step 10 |
 | *this iPhone was removed* | it was removed in Settings | Add it again, run Clippy Link |
 | *only devices on your local network* | the phone isn't on the LAN | Join the Wi-Fi or hotspot |
-| *couldn't convert from RTF to URL* | a URL part was pasted with its formatting | delete the typed part of the URL and type it by hand |
+| *couldn't convert from RTF to URL* | a URL part was pasted with its formatting, or `base` is empty | type the URL part by hand; check `link.json` is ~300 bytes of text, not a PNG (Clippy Link step 2) |
 | *Could not connect to the server* right away | wrong address | Safari on the phone: open `<base>/iphone/v1/time`; it must show a number. A space in the port (`47 824`) means the address was built from the number |
 | Nothing, then a timeout | firewall, or the name doesn't resolve | Settings → iPhone shows the firewall card if blocked; else use `ip_base` instead of `base` in Clippy Sign step 3 |
 | *too large* | over the size limit (Sync tab) | — |
