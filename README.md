@@ -33,9 +33,9 @@ Shortcuts app talks to Clippy on your local network. Tap the back of the iPhone
 to send or get a clip, or let every copy go across by itself. See
 [iOS sync](#ios-sync-iphone-and-ipad).
 
-<img src="docs/screenshot-panel.jpg" alt="Clippy on Linux: the panel along the bottom of a desktop, with tabs, a search field, type filters and tiles for text, images and a PDF">
+<img src="docs/screenshot-panel.jpg" width="49%" alt="Clippy on KDE Plasma with a warm brown colour scheme: the panel along the bottom of the screen, with tabs, a search field, type filters and tiles for text, images and a PDF"> <img src="docs/screenshot-panel-kde-2.jpg" width="49%" alt="The same Clippy panel on KDE Plasma after a change to a dark teal colour scheme: the panel now uses the teal colours">
 
-<sub>**Linux** — the panel, in your desktop's own theme colours (COSMIC, Hyprland/Omarchy, KDE Plasma). Tabs, search, type filters, and the keyboard hints along the bottom.</sub>
+<sub>**Linux, KDE Plasma** — the same panel under two colour schemes. Clippy takes its colours from your desktop (KDE Plasma, COSMIC, Hyprland/Omarchy) and changes with it. Tabs, search, type filters, and the keyboard hints along the bottom.</sub>
 
 ## Features
 
