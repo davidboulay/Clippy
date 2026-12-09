@@ -788,9 +788,11 @@ class SettingsWindow:
         s2.pack_start(sh["copy"], False, False, 0)
         linked = vbox()
         linked.pack_start(self._mini_card(
-            "Tap the back of the iPhone · works now",
-            "Settings → Accessibility → Touch → Back Tap: Double Tap = Send to "
-            "Clippy, Triple Tap = Get from Clippy."), False, False, 0)
+            "Next: set up Back Tap",
+            "On the iPhone, open Settings → Accessibility → Touch → Back Tap. "
+            "Set Double Tap to Send to Clippy and Triple Tap to Get from Clippy. "
+            "Then tap the back of the iPhone twice to send what you copied. "
+            "On an iPad, run the two shortcuts from a widget instead."), False, False, 0)
         linked.pack_start(self._mini_card(
             "Send every copy automatically · optional",
             "Needs the free Clip app. You can also do this later in iOS sync "
