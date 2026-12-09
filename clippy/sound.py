@@ -226,6 +226,83 @@ def _marimba() -> List[float]:
     return _finalize(_air(_lowpass(note, 3200), 0.16), 0.44)
 
 
+def _pluck() -> List[float]:
+    """A short muted string pluck (Karplus–Strong): soft, organic, very short."""
+    f = 392.0  # G4
+    period = int(_RATE / f)
+    rnd = random.Random(3)
+    buf = [rnd.uniform(-1, 1) for _ in range(period)]
+    n = int(_RATE * 0.12)
+    out = []
+    for i in range(n):
+        x = buf[i % period]
+        nxt = buf[(i + 1) % period]
+        buf[i % period] = 0.5 * (x + nxt) * 0.985  # damping: a muted string
+        out.append(x)
+    env = _expdec(0.045, 0.001)
+    s = [x * env(i / _RATE) for i, x in enumerate(_lowpass(out, 2600))]
+    return _finalize(_air(s, 0.12), 0.62)
+
+
+def _glass() -> List[float]:
+    """A tiny glass tick: two high inharmonic partials that vanish fast."""
+    n = int(_RATE * 0.07)
+    a = _sine(n, 2350, _expdec(0.018, 0.0006))
+    b = _sine(n, 3790, _expdec(0.011, 0.0006))
+    s = _mix(a, [0.45 * x for x in b])
+    return _finalize(_air(s, 0.16), 0.44)
+
+
+def _wood() -> List[float]:
+    """A small wood block: a hollow, dry knock."""
+    n = int(_RATE * 0.06)
+    knock = _fm(n, 820, 1.48, lambda t: 1.8 * math.exp(-t / 0.01), _expdec(0.016, 0.0006))
+    click = _noise(int(_RATE * 0.006), _expdec(0.0015, 0.0002), hp=2000, lp=6000)
+    s = _mix(knock, [0.25 * x for x in click])
+    return _finalize(_air(s, 0.08), 0.44)
+
+
+def _swish() -> List[float]:
+    """A short airy swish, like a card sliding into a pocket."""
+    n = int(_RATE * 0.12)
+    rnd = random.Random(11)
+    src = [rnd.uniform(-1, 1) for _ in range(n)]
+    out, y1, y2 = [], 0.0, 0.0
+    for i, x in enumerate(src):
+        t = i / _RATE
+        fc = 900 + 3600 * min(1.0, t / 0.09)          # the cutoff rises: it moves
+        a = 1.0 - math.exp(-2.0 * math.pi * fc / _RATE)
+        y1 += a * (x - y1)
+        y2 += a * (y1 - y2)
+        env = math.sin(math.pi * min(1.0, t / 0.12)) ** 2
+        out.append((y1 - y2) * env)
+    return _finalize(out, 0.42)
+
+
+def _kalimba() -> List[float]:
+    """One soft kalimba (thumb piano) note: round, with a bright overtone."""
+    n = int(_RATE * 0.16)
+    f = 698.5  # F5
+    fund = _sine(n, f, _expdec(0.07, 0.0015))
+    over = _sine(n, f * 5.4, _expdec(0.012, 0.0008))
+    s = _mix(fund, [0.22 * x for x in over])
+    return _finalize(_air(s, 0.15), 0.42)
+
+
+def _sparkle() -> List[float]:
+    """Two tiny rising blips, discreet and light."""
+    def blip(f0, f1):
+        return _glide(int(_RATE * 0.05), f0, f1, 0.015, _expdec(0.016, 0.001))
+    a, b = blip(1300, 1650), blip(1750, 2200)
+    off = int(_RATE * 0.045)
+    s = [0.0] * (off + len(b))
+    for i, x in enumerate(a):
+        s[i] += x
+    for i, x in enumerate(b):
+        s[off + i] += 0.8 * x
+    return _finalize(_air(s, 0.14), 0.32)
+
+
 # Ordered registry: id -> (label, generator). Order drives the settings dropdown.
 _SOUNDS: Dict[str, Tuple[str, Callable[[], List[float]]]] = {
     "tap": ("Tap", _tap),
@@ -235,6 +312,12 @@ _SOUNDS: Dict[str, Tuple[str, Callable[[], List[float]]]] = {
     "key": ("Key", _key),
     "bubble": ("Bubble", _bubble),
     "marimba": ("Marimba", _marimba),
+    "kalimba": ("Kalimba", _kalimba),
+    "pluck": ("Pluck", _pluck),
+    "wood": ("Wood", _wood),
+    "glass": ("Glass", _glass),
+    "swish": ("Swish", _swish),
+    "sparkle": ("Sparkle", _sparkle),
     "drop": ("Drop", _drop),
     "ping": ("Ping", _ping),
     "chime": ("Chime", _chime),
