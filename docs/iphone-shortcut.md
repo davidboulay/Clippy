@@ -162,15 +162,49 @@ Shortcuts → Automation → **+** → *Notification* → App = Clip, Title cont
 3. **End If**
 
 It sends on every Wi-Fi: home, office, a friend's. On mobile data it does
-nothing, quietly. Two limits:
+nothing, quietly, unless the computer is near (below). Limits:
 
 - On a Wi-Fi without the computer (a café), each copy shows a "couldn't
   connect" error. Shortcuts has no "ignore errors" for *Get Contents of URL*,
   so the condition is the only way to skip quietly. To avoid it, use *is any
   of* with a list of your networks instead of *has any value*.
-- On the iPhone's own hotspot, the phone is not on a Wi-Fi, so the automation
-  skips. Use Back Tap there. Some office and hotel networks keep devices from
-  seeing each other; nothing gets through there.
+- Some office and hotel networks keep devices from seeing each other; nothing
+  gets through there.
+
+**When the iPhone shares its connection with the computer** (Personal Hotspot,
+by Wi-Fi or USB), the phone is not on a Wi-Fi, and Shortcuts can't read
+whether the hotspot is on (its own address stays the mobile-data one, e.g.
+`192.0.0.2`). The computer's **Bluetooth** connection is the signal: two
+small automations keep a file up to date, and the Clip shortcut reads it.
+
+On recent iOS an automation is a shortcut whose first block is the trigger;
+turn **Confirm Before Run** off (the old "Run Immediately").
+
+1. **Laptop connected**: trigger *Bluetooth: When <computer> is Connected*.
+   Actions: **Text** `on` → **Set Name** `near-laptop.txt` → **Save File**
+   (*Shortcuts*, subpath `Clippy/`, *Overwrite* on).
+2. **Laptop disconnected**: the same with *Disconnected* and the text `off`
+   (writing "off" avoids the confirmation iOS asks before deleting a file).
+3. In the Clip shortcut, the check becomes:
+
+   ```
+   Get Network Details (Wi-Fi → Network Name)
+   If Network Name has any value
+       Run Shortcut: Send to Clippy
+   Otherwise
+       Get File from Folder: Shortcuts, Clippy/near-laptop.txt  (Error If Not Found: off)
+       Get Text from Input: File
+       If Text is "on"
+           Run Shortcut: Send to Clippy
+       End If
+   End If
+   ```
+
+The computer must be paired with the iPhone by Bluetooth once (it shows in
+iPhone Settings → Bluetooth → My Devices). One case still shows errors: the
+computer is near and connected by Bluetooth, but on its own Wi-Fi while the
+phone is on mobile data. Rare. Back Tap works everywhere, without any
+condition.
 
 "Get from Clippy" doesn't make a loop: Clippy answers *Already on <computer>*
 for what it just gave the phone, and Send to Clippy stays silent on that
@@ -217,3 +251,6 @@ in *Settings → iPhone* (the iPhone's row) and in `clippy iphone list`.
 - iOS keeps edited and cropped screenshots as HEIC, which many Linux apps
   (the Claude app among them) can't paste. Clippy r8 converts HEIC on arrival:
   PNG for a screenshot, JPEG for a camera photo (needs libheif).
+- Shortcuts can't tell "sharing my connection" from "on mobile data": the
+  hotspot state isn't readable and the phone's address doesn't change. A
+  Bluetooth trigger on the computer stands in for it.
