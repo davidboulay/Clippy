@@ -121,6 +121,10 @@ def _palette(dark: bool) -> dict:
         c["tile_hover"] = _rgba(accent, 0.10)
         c["badge_text_fg"] = _rgb(accent)
         c["badge_text_bg"] = _rgba(accent, 0.20)
+    # Text on an accent-filled button: dark on a light accent, white otherwise.
+    acc = accent or ((0.357, 0.549, 1.0))
+    lum = 0.299 * acc[0] + 0.587 * acc[1] + 0.114 * acc[2]
+    c["on_accent"] = "#16181d" if lum > 0.6 else "#ffffff"
     if theme.get("danger"):
         c["danger"] = _rgb(theme["danger"])
     warning = theme.get("warning")
@@ -147,8 +151,8 @@ def build_css(dark: bool | None = None) -> str:
 .panel-body {{
     background-color: {c['bg']};
     border-top: 1px solid {c['border']};
-    border-top-left-radius: 16px;
-    border-top-right-radius: 16px;
+    border-top-left-radius: 18px;
+    border-top-right-radius: 18px;
     /* No horizontal padding: the tile strip runs edge-to-edge (tiles flush to
        both screen edges). The header / action-bar / hint re-inset themselves
        with their own side margins below. */
@@ -224,9 +228,34 @@ def build_css(dark: bool | None = None) -> str:
 .tile {{
     background-color: {c['tile']};
     border: 1px solid {c['border']};
-    border-radius: 12px;
-    padding: 10px;
+    border-radius: 14px;
+    padding: 10px 11px;
 }}
+/* Pin / delete stay out of the way until the tile is pointed at or selected. */
+.tile .tile-action {{ opacity: 0; }}
+.tile:hover .tile-action, .tile.selected .tile-action {{ opacity: 1; }}
+
+/* Tabs as one segmented control. */
+.segmented {{
+    background-color: {c['field']}; border: 1px solid {c['border']};
+    border-radius: 10px; padding: 2px;
+}}
+.segmented .tab {{ border: none; border-radius: 8px; padding: 2px 12px; min-height: 24px; }}
+.segmented .tab:checked {{ background-color: {c['accent_soft']}; border: none; }}
+.segmented button {{
+    background-color: transparent; background-image: none; box-shadow: none; text-shadow: none;
+    border: none; border-radius: 8px; padding: 2px 12px; min-height: 24px; color: {c['dim']};
+}}
+.segmented button:checked {{ background-color: {c['accent_soft']}; color: {c['text']}; }}
+
+/* Type filter chips. */
+.chip {{
+    background-color: transparent; background-image: none; box-shadow: none;
+    color: {c['dim']}; border: 1px solid {c['border']}; border-radius: 13px;
+    padding: 1px 11px; min-height: 24px; font-size: 12px;
+}}
+.chip:hover {{ background-color: {c['tile_hover']}; color: {c['text']}; }}
+.chip:checked {{ background-color: {c['accent_soft']}; border-color: {c['accent']}; color: {c['text']}; }}
 .tile:hover {{ background-color: {c['tile_hover']}; }}
 .tile.selected {{ border-color: {c['accent']}; background-color: {c['accent_soft']}; }}
 
@@ -290,28 +319,76 @@ scrollbar.horizontal slider {{ min-width: 32px; }}
 scrollbar slider:hover {{ background-color: {c['text']}; }}
 scrollbar slider:active {{ background-color: {c['accent']}; }}
 
-/* ---- settings window ---- */
-.settings-body {{ background-color: {c['bg']}; padding: 20px 22px; }}
-.settings-page {{ background-color: {c['bg']}; padding: 8px 4px; }}
-/* Notebook tabs: match the settings palette, legible in light + dark. */
-notebook, notebook header {{ background-color: {c['bg']}; }}
-notebook tab {{ color: {c['dim']}; }}
-notebook tab:hover {{ color: {c['text']}; }}
-notebook tab:checked {{ color: {c['text']}; }}
-.settings-title {{ color: {c['text']}; font-size: 18px; font-weight: bold; margin-bottom: 4px; }}
-.section-title {{ color: {c['dim']}; font-size: 11px; font-weight: bold; margin-top: 14px; margin-bottom: 4px; }}
+/* ---- settings window: sidebar + pages of grouped cards ---- */
+.settings-body {{ background-color: {c['bg']}; }}
+.sidebar-pane {{
+    background-color: {c['field']}; border-right: 1px solid {c['border']};
+    padding: 16px 10px;
+}}
+.sidebar-brand {{ color: {c['text']}; font-size: 15px; font-weight: bold; margin: 0 6px 12px 6px; }}
+list.sidebar {{ background-color: transparent; border: none; }}
+list.sidebar row {{
+    background-color: transparent; background-image: none; color: {c['text']};
+    border-radius: 8px; padding: 6px 10px; margin-bottom: 2px; outline: none;
+}}
+list.sidebar row:hover {{ background-color: {c['tile_hover']}; }}
+list.sidebar row:selected {{ background-color: {c['accent_soft']}; color: {c['text']}; }}
+list.sidebar row image {{ color: {c['dim']}; }}
+list.sidebar row:selected image {{ color: {c['accent']}; }}
+
+.settings-scroll, .settings-scroll viewport {{ background-color: {c['bg']}; border: none; }}
+.settings-page {{ background-color: {c['bg']}; padding: 22px 28px 28px 28px; }}
+.page-title {{ color: {c['text']}; font-size: 20px; font-weight: bold; }}
+.page-desc {{ color: {c['dim']}; font-size: 12.5px; margin-bottom: 4px; }}
+.card-heading {{ color: {c['text']}; font-size: 13px; font-weight: bold; margin: 16px 2px 6px 2px; }}
+.card {{ background-color: {c['tile']}; border: 1px solid {c['border']}; border-radius: 12px; }}
+.card-row {{ padding: 10px 14px; }}
+separator.card-sep {{ background-color: {c['border']}; min-height: 1px; margin: 0 14px; }}
+.card-note {{ color: {c['dim2']}; font-size: 11.5px; margin: 6px 4px 0 4px; }}
 .settings-label {{ color: {c['text']}; font-size: 13.5px; }}
 .settings-desc {{ color: {c['dim']}; font-size: 11.5px; }}
+.section-title {{ color: {c['dim']}; font-size: 11px; font-weight: bold; margin-top: 14px; margin-bottom: 4px; }}
+.settings-title {{ color: {c['text']}; font-size: 18px; font-weight: bold; margin-bottom: 4px; }}
+
 .shortcut-btn, .normal-btn {{
-    background-color: {c['field']}; color: {c['text']};
-    border: 1px solid {c['border']}; border-radius: 8px; padding: 4px 12px;
+    background-color: {c['field']}; background-image: none; box-shadow: none; text-shadow: none;
+    color: {c['text']}; border: 1px solid {c['border']}; border-radius: 8px; padding: 4px 12px;
 }}
 .shortcut-btn:hover, .normal-btn:hover {{ background-color: {c['field_hover']}; }}
 .shortcut-btn.capturing {{ border-color: {c['accent']}; color: {c['accent']}; }}
+.primary-btn {{
+    background-color: {c['accent']}; background-image: none; box-shadow: none; text-shadow: none;
+    color: {c['on_accent']}; border: 1px solid {c['accent']}; border-radius: 8px;
+    padding: 4px 14px; font-weight: bold;
+}}
+.primary-btn:hover {{ opacity: 0.9; }}
+.primary-btn:disabled {{ opacity: 0.45; }}
+.link-btn {{
+    background: transparent; background-image: none; box-shadow: none; border: none;
+    color: {c['accent']}; padding: 0; min-height: 0; font-weight: bold;
+}}
+.link-btn:hover {{ text-decoration: underline; }}
 .danger {{ color: {c['danger']}; }}
+.ok-text {{ color: #3fb950; font-weight: bold; }}
 .fw-card {{
     background-color: {c['field']}; border: 1px solid {c['danger']};
-    border-radius: 8px; padding: 10px 12px; margin: 4px 0;
+    border-radius: 12px; padding: 12px 14px; margin: 10px 0 0 0;
 }}
 .fw-title {{ color: {c['danger']}; font-size: 13px; font-weight: bold; }}
+
+/* Add iPhone sheet */
+.sheet {{ background-color: {c['bg']}; padding: 22px 26px 20px 26px; }}
+.sheet-title {{ color: {c['text']}; font-size: 17px; font-weight: bold; }}
+.sheet-dots {{ color: {c['dim']}; font-size: 11px; letter-spacing: 2px; }}
+.mini-card {{
+    background-color: {c['tile']}; border: 1px solid {c['border']};
+    border-radius: 10px; padding: 12px 14px;
+}}
+.mini-title {{ color: {c['text']}; font-size: 13px; font-weight: bold; }}
+.qr-name {{ color: {c['text']}; font-size: 11.5px; }}
+
+/* About */
+.about-name {{ color: {c['text']}; font-size: 22px; font-weight: bold; }}
+.about-version {{ color: {c['dim']}; font-size: 12.5px; }}
+.about-footer {{ color: {c['dim2']}; font-size: 11.5px; margin-top: 18px; }}
 """
