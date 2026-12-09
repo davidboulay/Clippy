@@ -73,6 +73,16 @@ def req(method, path, body=None, headers=None, host="127.0.0.1", auth=None, ts=N
     return status, (data.decode() if ctype.startswith("text/") else data), hdrs
 
 
+# --- 0. the shared shortcuts shown in Settings → iPhone -----------------------
+import re as _re   # noqa: E402
+names = [n for n, _u in iphone.SHORTCUTS]
+check(names == ["Clippy Sign", "Clippy Link", "Send to Clippy", "Get from Clippy",
+                "Automatic send with the Clip app"],
+      "the five shared shortcuts, in install order")
+check(all(_re.fullmatch(r"https://www\.icloud\.com/shortcuts/[0-9a-f]{32}", u)
+          for _n, u in iphone.SHORTCUTS),
+      "every shortcut link is a real iCloud link (no placeholder)")
+
 # --- 1. linking ------------------------------------------------------------
 rec = B.add_phone("David's iPhone")
 pid = rec["id"]

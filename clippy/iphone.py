@@ -73,7 +73,7 @@ SHORTCUTS = (
     ("Send to Clippy", "https://www.icloud.com/shortcuts/a03aa44c43fb4393b7a167d69aa42861"),
     ("Get from Clippy", "https://www.icloud.com/shortcuts/2e5b79548ea84fbfac0d9c4943f5b3e8"),
     ("Automatic send with the Clip app",
-     "https://www.icloud.com/shortcuts/PENDING"),
+     "https://www.icloud.com/shortcuts/3e02756907c547208967fb9997734920"),
 )
 CLOCK_WINDOW = 90          # seconds of clock difference accepted
 _REPLAY_KEEP = 2 * CLOCK_WINDOW + 10
