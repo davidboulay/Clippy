@@ -171,8 +171,10 @@ nothing, quietly, unless the computer is near (below). Limits:
 - Some office and hotel networks keep devices from seeing each other; nothing
   gets through there.
 
-**When the iPhone shares its connection with the computer** (Personal Hotspot,
-by Wi-Fi or USB), the phone is not on a Wi-Fi, and Shortcuts can't read
+**When the iPhone shares its connection with the computer** (a tutorial
+only: these two automations are not among the shared shortcuts, because their
+trigger names your own computer) — Personal Hotspot,
+by Wi-Fi or USB —, the phone is not on a Wi-Fi, and Shortcuts can't read
 whether the hotspot is on (its own address stays the mobile-data one, e.g.
 `192.0.0.2`). The computer's **Bluetooth** connection is the signal: two
 small automations keep a file up to date, and the Clip shortcut reads it.

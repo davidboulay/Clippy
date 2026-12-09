@@ -256,6 +256,13 @@ ships if needed):
    daemon and the headless macOS daemon. The macOS menu-bar app
    (`mac_app.py`) doesn't start it yet.
 
+5. **What the app offers (2026-12-09).** Settings → iPhone shows five iCloud
+   links: Clippy Sign, Clippy Link, Send to Clippy, Get from Clippy and
+   *Automatic send with the Clip app*. The two Bluetooth automations for
+   tethering (*Laptop connected / disconnected*) are a tutorial only, not a
+   download: their trigger names one specific computer, so a shared link can't
+   carry them. The tutorial is section 5 of `docs/iphone-shortcut.md`.
+
 Not taken: **Tailscale / use away from home** (2026-12-08). It would need the
 tailnet name in the link, accepting `100.64.0.0/10`, a firewall rule for
 `tailscale0` and a network switch in the shortcut: too specific to one setup
