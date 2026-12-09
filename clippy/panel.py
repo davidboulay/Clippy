@@ -1306,8 +1306,9 @@ class Panel:
     def _reset_to_history(self) -> None:
         # If the active tab is a custom one that was deleted elsewhere, fall
         # back to Recent; otherwise keep the user's place across reopens.
-        if self._tab not in ("recent", "pinned") and self._tab not in tabs.tab_names():
-            self._tab = "recent"
+        # Every opening starts on Recent: a tab picked last time is not where
+        # the next copy lands, so reopening there hid the newest clips.
+        self._tab = "recent"
         self._build_tabbar()
 
     def _select_tab(self, tab: str) -> None:

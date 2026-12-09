@@ -121,6 +121,7 @@ def _palette(dark: bool) -> dict:
         c["tile_hover"] = _rgba(accent, 0.10)
         c["badge_text_fg"] = _rgb(accent)
         c["badge_text_bg"] = _rgba(accent, 0.20)
+    c["bg_solid"] = c["bg"].replace("0.97)", "1)").replace("0.96)", "1)")
     # Text on an accent-filled button: dark on a light accent, white otherwise.
     acc = accent or ((0.357, 0.549, 1.0))
     lum = 0.299 * acc[0] + 0.587 * acc[1] + 0.114 * acc[2]
@@ -364,6 +365,51 @@ separator.card-sep {{ background-color: {c['border']}; min-height: 1px; margin: 
     padding: 4px 14px; font-weight: bold;
 }}
 .primary-btn:hover {{ opacity: 0.9; }}
+.primary-btn label {{ color: {c['on_accent']}; }}
+
+/* Drop-down lists (see settings_window.Dropdown) */
+.dropdown {{
+    background-color: {c['field']}; background-image: none; box-shadow: none; text-shadow: none;
+    color: {c['text']}; border: 1px solid {c['border']}; border-radius: 8px;
+    padding: 4px 10px 4px 12px; min-width: 150px;
+}}
+.dropdown:hover, .dropdown:checked {{ background-color: {c['field_hover']}; }}
+.dropdown image {{ color: {c['dim']}; }}
+popover.dropdown-popover {{
+    background-color: {c['bg_solid']}; border: 1px solid {c['border']}; border-radius: 10px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); padding: 0;
+}}
+.dropdown-row {{
+    background: transparent; background-image: none; box-shadow: none; text-shadow: none;
+    border: none; border-radius: 6px; padding: 6px 10px; min-width: 160px; color: {c['text']};
+}}
+.dropdown-row:hover {{ background-color: {c['accent_soft']}; }}
+.dropdown-row image {{ color: {c['accent']}; }}
+
+/* "Add iPhone or iPad…": the last row of the device list */
+.add-row {{
+    background: transparent; background-image: none; box-shadow: none; text-shadow: none;
+    border: none; border-radius: 0 0 12px 12px; padding: 12px 14px; color: {c['accent']};
+    font-weight: bold;
+}}
+.add-row:hover {{ background-color: {c['accent_soft']}; }}
+.add-row label, .add-row image {{ color: {c['accent']}; }}
+
+/* Optional, secondary setup: no fill, dashed edge, an "Optional" pill */
+.optional-heading {{ margin-top: 26px; }}
+.optional-heading label {{ color: {c['dim']}; }}
+.pill {{
+    background-color: {c['field']}; border: 1px solid {c['border']}; border-radius: 9px;
+    padding: 0 8px; font-size: 10.5px; font-weight: bold; color: {c['dim']};
+}}
+.card.card-optional {{ background-color: transparent; border: 1px dashed {c['border']}; }}
+
+/* The pairing code, big and impossible to miss */
+.code-box {{
+    background-color: {c['accent_soft']}; border: 1px solid {c['accent']};
+    border-radius: 12px; padding: 16px; margin-top: 10px;
+}}
+.code-digits {{ color: {c['text']}; font-size: 34px; font-weight: bold; letter-spacing: 6px; font-family: monospace; }}
 .primary-btn:disabled {{ opacity: 0.45; }}
 .link-btn {{
     background: transparent; background-image: none; box-shadow: none; border: none;
