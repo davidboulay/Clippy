@@ -404,6 +404,8 @@ popover.dropdown-popover {{
 }}
 .card.card-optional {{ background-color: transparent; border: 1px dashed {c['border']}; }}
 
+.guide-shot {{ border-radius: 12px; }}
+
 /* Numbered steps (Back Tap) */
 .step-num {{
     background-color: {c['accent']}; color: {c['on_accent']}; border-radius: 14px;

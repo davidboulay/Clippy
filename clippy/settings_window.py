@@ -25,7 +25,6 @@ WEBSITE_URL = ("https://davidboulay.com/apps/clippy/?" + _UTM
                + "&utm_campaign=settings_about&utm_content=website")
 GITHUB_URL = f"https://github.com/{updates.REPO}"
 ISSUES_URL = GITHUB_URL + "/issues"
-TETHER_URL = GITHUB_URL + "/blob/main/docs/iphone-shortcut.md#5-triggers"
 
 
 def clip_guide_url(route: str) -> str:
@@ -612,7 +611,8 @@ class SettingsWindow:
                   "Copies are sent automatically even when the iPhone isn't on "
                   "Wi‑Fi. Needs two iPhone automations that detect this computer "
                   "by Bluetooth. Build them once with the tutorial.",
-                  self._button("Tutorial", lambda _b: self._open_url(TETHER_URL)))
+                  self._button("Show the steps",
+                               lambda _b: self._open_sheet("tether", direct=True)))
         self._sheet = None
         self._refresh_iphones()
 
@@ -705,6 +705,19 @@ class SettingsWindow:
             row.pack_start(col, True, True, 0)
             box.pack_start(row, False, False, 0)
         return box
+
+    @staticmethod
+    def _guide_image(name, width):
+        """A picture from clippy/guide/, scaled to ``width``; None if missing."""
+        from gi.repository import GdkPixbuf
+        try:
+            pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                str(config.PACKAGE_ROOT / "guide" / name), width, -1, True)
+        except Exception:
+            return None
+        img = Gtk.Image.new_from_pixbuf(pix)
+        img.get_style_context().add_class("guide-shot")
+        return img
 
     @staticmethod
     def _logo(name, size=36):
@@ -914,6 +927,49 @@ class SettingsWindow:
                                    "primary-btn"),))
         stack.add_named(sbt, "sbt")
 
+        # -- tether: the two Bluetooth automations, with pictures
+        tet = vbox()
+        tet.pack_start(self._text(
+            "On the hotspot, the iPhone has no Wi‑Fi, so automatic sending stops. "
+            "Two automations tell the iPhone when this computer is near, by "
+            "Bluetooth. You need automatic sending (shortcut 5) first."), False, False, 0)
+        tet.pack_start(self._steps([
+            ("Connect this computer to the iPhone by Bluetooth, once.",
+             ["Settings", "Bluetooth"]),
+            ("In the Shortcuts app, open <b>Automation</b>, tap <b>+</b> and choose "
+             "<b>Bluetooth</b>. Choose this computer and <b>Is Connected</b>. Turn off "
+             "<b>Confirm Before Run</b>. Name it <b>Laptop connected</b>.", None),
+            ("Add the three actions of the left picture: <b>Text</b> <tt>on</tt>, "
+             "<b>Set Name</b> <tt>clippy-near-laptop.txt</tt>, and <b>Save File</b> "
+             "to <i>Shortcuts</i>. In Save File, turn off <b>Ask Where to Save</b> "
+             "and turn on <b>Overwrite If File Exists</b>.", None),
+            ("Make a second automation the same way, with <b>Is Disconnected</b> and "
+             "the text <tt>off</tt>, as in the right picture.", None),
+            ("Test it: on this computer, turn Bluetooth off and on again.", None),
+        ]), False, False, 0)
+        shots = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        shots.set_halign(Gtk.Align.CENTER)
+        for fname in ("tether-connected.png", "tether-disconnected.png"):
+            img = self._guide_image(fname, 250)
+            if img is not None:
+                shots.pack_start(img, False, False, 0)
+        tet.pack_start(shots, False, False, 0)
+        tscroll = Gtk.ScrolledWindow()
+        tscroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        tscroll.set_propagate_natural_height(True)
+        h = max(300, min(520, self._screen_cap() - 200))
+        tscroll.set_min_content_height(h)
+        tscroll.set_max_content_height(h)
+        inner = vbox()
+        for child in tet.get_children():
+            tet.remove(child)
+            inner.pack_start(child, False, False, 0)
+        tscroll.add(inner)
+        tet.pack_start(tscroll, True, True, 0)
+        footer(tet, right=(self._button("Done", lambda _b: self._sheet_close(),
+                                        "primary-btn"),))
+        stack.add_named(tet, "tether")
+
         # -- s3b: shortcut 5
         s3b = vbox()
         s3b.pack_start(self._text(
@@ -950,7 +1006,8 @@ class SettingsWindow:
         titles = {"s1": "Add an iPhone", "s2": "Link it",
                   "s3a": "Send every copy automatically",
                   "s3b": "Send every copy automatically",
-                  "sbt": "Set up Back Tap"}
+                  "sbt": "Set up Back Tap",
+                  "tether": "When this computer uses the iPhone's hotspot"}
         title = titles[step]
         if sh["existing"] and step == "s2":
             title = f"Link {sh['name']} again"
@@ -1333,15 +1390,10 @@ class SettingsWindow:
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         side.get_style_context().add_class("sidebar-pane")
         side.set_size_request(200, -1)
-        brand = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        brand.get_style_context().add_class("sidebar-brand")
-        pix = _app_icon(24)
-        if pix is not None:
-            brand.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
-        brand.pack_start(Gtk.Label(label="Clippy"), False, False, 0)
-        side.pack_start(brand, False, False, 0)
+        # No logo here: the title bar already shows Clippy's icon and name.
         self._nav = Gtk.ListBox()
         self._nav.get_style_context().add_class("sidebar")
+        self._nav.set_margin_top(12)
         self._nav.set_selection_mode(Gtk.SelectionMode.BROWSE)
         side.pack_start(self._nav, True, True, 0)
         outer.pack_start(side, False, False, 0)
