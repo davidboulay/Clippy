@@ -646,6 +646,57 @@ class SettingsWindow:
         cell.pack_start(lbl, False, False, 0)
         return cell
 
+    def _qr_picker(self, shortcuts):
+        """One large code at a time: the shortcuts as a list on the left, the
+        chosen one's code on the right. Several codes side by side were too
+        close: the Camera kept reading a neighbour (seen on a real iPhone)."""
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=24)
+        box.set_halign(Gtk.Align.CENTER)
+        picks = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        picks.set_valign(Gtk.Align.CENTER)
+        codes = Gtk.Stack()
+        codes.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        buttons = []
+
+        def choose(i):
+            codes.set_visible_child_name(str(i))
+            for j, b in enumerate(buttons):
+                ctx = b.get_style_context()
+                (ctx.add_class if j == i else ctx.remove_class)("selected")
+            nxt.set_visible(i < len(shortcuts) - 1)
+            nxt._target = i + 1
+
+        for i, (name, url) in enumerate(shortcuts):
+            b = Gtk.Button()
+            b.get_style_context().add_class("qr-pick")
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            num = Gtk.Label(label=str(i + 1))
+            num.get_style_context().add_class("step-num")
+            row.pack_start(num, False, False, 0)
+            row.pack_start(Gtk.Label(label=name, xalign=0.0), True, True, 0)
+            b.add(row)
+            b.connect("clicked", lambda _b, i=i: choose(i))
+            picks.pack_start(b, False, False, 0)
+            buttons.append(b)
+            cell = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            pix = _qr_pixbuf(url, scale=5)
+            if pix is not None:
+                cell.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
+            lbl = Gtk.Label()
+            lbl.set_markup(f"<a href=\"{GLib.markup_escape_text(url)}\">"
+                           f"{GLib.markup_escape_text(name)}</a>")
+            lbl.set_tooltip_text(url)
+            lbl.get_style_context().add_class("qr-name")
+            cell.pack_start(lbl, False, False, 0)
+            codes.add_named(cell, str(i))
+        nxt = self._button("Next shortcut ›", lambda b: choose(b._target), "link-btn")
+        picks.pack_start(nxt, False, False, 8)
+        box.pack_start(picks, False, False, 0)
+        box.pack_start(codes, False, False, 0)
+        choose(0)
+        nxt.set_no_show_all(False)
+        return box
+
     @staticmethod
     def _text(markup, cls="settings-desc"):
         lbl = Gtk.Label()
@@ -794,14 +845,11 @@ class SettingsWindow:
         name_row.pack_start(sh["entry"], True, True, 0)
         s1.pack_start(name_row, False, False, 0)
         s1.pack_start(self._text(
-            "<b>Install the four shortcuts.</b> On the iPhone, scan each code with "
-            "the Camera and tap <b>Add Shortcut</b>. Keep their names: they call each "
-            "other by name. No other app needed."), False, False, 0)
-        grid = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        grid.set_homogeneous(True)
-        for n, (name, url) in enumerate(iphone.SHORTCUTS[:4], 1):
-            grid.pack_start(self._qr_cell(name, url, n), True, True, 0)
-        s1.pack_start(grid, False, False, 4)
+            "<b>Install the four shortcuts, one by one.</b> Scan the code with the "
+            "iPhone's Camera and tap <b>Add Shortcut</b>, then click <b>Next shortcut</b>. "
+            "Keep their names: they call each other by name. No other app needed."),
+            False, False, 0)
+        s1.pack_start(self._qr_picker(iphone.SHORTCUTS[:4]), False, False, 4)
         sh["s1msg"] = self._text("", "danger")
         s1.pack_start(sh["s1msg"], False, False, 0)
         footer(s1, right=(self._button("Cancel", lambda _b: self._sheet_cancel()),

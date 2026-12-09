@@ -406,6 +406,15 @@ popover.dropdown-popover {{
 
 .guide-shot {{ border-radius: 12px; }}
 
+.qr-pick {{
+    background: transparent; background-image: none; box-shadow: none; text-shadow: none;
+    border: 1px solid transparent; border-radius: 10px; padding: 6px 12px; min-width: 190px;
+    color: {c['text']};
+}}
+.qr-pick:hover {{ background-color: {c['field']}; }}
+.qr-pick.selected {{ background-color: {c['accent_soft']}; border-color: {c['accent']}; }}
+.qr-pick.selected label {{ font-weight: bold; }}
+
 /* Numbered steps (Back Tap) */
 .step-num {{
     background-color: {c['accent']}; color: {c['on_accent']}; border-radius: 14px;
