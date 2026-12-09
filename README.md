@@ -37,10 +37,6 @@ to send or get a clip, or let every copy go across by itself. See
 
 <sub>**Linux** — the panel, in your desktop's own theme colours (COSMIC, Hyprland/Omarchy, KDE Plasma). Tabs, search, type filters, and the keyboard hints along the bottom.</sub>
 
-<img src="docs/screenshot-macos.png" alt="Clippy on macOS: the same tile strip over the desktop, showing clips synced from the Linux machine">
-
-<sub>**macOS** — the same panel, showing clips that synced over from the Linux machine above.</sub>
-
 ## Features
 
 The same panel and history engine run on both platforms:
