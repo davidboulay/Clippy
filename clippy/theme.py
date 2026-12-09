@@ -404,6 +404,16 @@ popover.dropdown-popover {{
 }}
 .card.card-optional {{ background-color: transparent; border: 1px dashed {c['border']}; }}
 
+/* Numbered steps (Back Tap) */
+.step-num {{
+    background-color: {c['accent']}; color: {c['on_accent']}; border-radius: 14px;
+    min-width: 28px; min-height: 28px; font-weight: bold; font-size: 14px;
+}}
+.path-chip {{
+    background-color: {c['field']}; border: 1px solid {c['border']}; border-radius: 7px;
+    padding: 3px 9px; font-weight: bold; color: {c['text']};
+}}
+
 /* The pairing code, big and impossible to miss */
 .code-box {{
     background-color: {c['accent_soft']}; border: 1px solid {c['accent']};

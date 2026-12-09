@@ -590,7 +590,7 @@ class SettingsWindow:
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         head.get_style_context().add_class("card-heading")
         head.get_style_context().add_class("optional-heading")
-        hl = Gtk.Label(label="Next, if you want: send automatically", xalign=0.0)
+        hl = Gtk.Label(label="Faster ways to send and get", xalign=0.0)
         head.pack_start(hl, False, False, 0)
         pill = Gtk.Label(label="Optional")
         pill.get_style_context().add_class("pill")
@@ -600,6 +600,10 @@ class SettingsWindow:
         auto.get_style_context().add_class("card")
         auto.get_style_context().add_class("card-optional")
         opt.pack_start(auto, False, False, 0)
+        self._row(auto, "Back Tap",
+                  "Tap the back of the iPhone twice to send, three times to get.",
+                  self._button("Show the steps",
+                               lambda _b: self._open_sheet("sbt", direct=True)))
         self._row(auto, "Send every copy automatically",
                   "Whatever you copy on the iPhone arrives here, on any Wi‑Fi this "
                   "computer is on. Needs the free Clip app and shortcut 5.",
@@ -652,7 +656,7 @@ class SettingsWindow:
         lbl.get_style_context().add_class(cls)
         return lbl
 
-    def _mini_card(self, title, desc, button=None, logo=None):
+    def _mini_card(self, title, desc, button=None, logo=None, tag=None):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.get_style_context().add_class("mini-card")
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -662,12 +666,44 @@ class SettingsWindow:
         t.set_xalign(0.0)
         t.set_line_wrap(True)
         t.get_style_context().add_class("mini-title")
-        head.pack_start(t, True, True, 0)
+        head.pack_start(t, False, False, 0)
+        if tag:
+            pill = Gtk.Label(label=tag)
+            pill.get_style_context().add_class("pill")
+            pill.set_valign(Gtk.Align.CENTER)
+            head.pack_start(pill, False, False, 0)
         box.pack_start(head, False, False, 0)
         box.pack_start(self._text(GLib.markup_escape_text(desc)), False, False, 0)
         if button is not None:
             button.set_halign(Gtk.Align.START)
             box.pack_start(button, False, False, 2)
+        return box
+
+    def _steps(self, steps):
+        """Numbered steps, each a big number, a line of text and, optionally,
+        the path to tap as a row of chips (Settings › Accessibility › …)."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        for i, (markup, path) in enumerate(steps, 1):
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            num = Gtk.Label(label=str(i))
+            num.get_style_context().add_class("step-num")
+            num.set_valign(Gtk.Align.START)
+            row.pack_start(num, False, False, 0)
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            col.pack_start(self._text(markup), False, False, 0)
+            if path:
+                chips = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+                for j, part in enumerate(path):
+                    if j:
+                        sep = Gtk.Label(label="›")
+                        sep.get_style_context().add_class("settings-desc")
+                        chips.pack_start(sep, False, False, 0)
+                    c = Gtk.Label(label=part)
+                    c.get_style_context().add_class("path-chip")
+                    chips.pack_start(c, False, False, 0)
+                col.pack_start(chips, False, False, 0)
+            row.pack_start(col, True, True, 0)
+            box.pack_start(row, False, False, 0)
         return box
 
     @staticmethod
@@ -787,17 +823,22 @@ class SettingsWindow:
         sh["copy"].set_halign(Gtk.Align.CENTER)
         s2.pack_start(sh["copy"], False, False, 0)
         linked = vbox()
+        linked.pack_start(self._text(
+            "You can now run <b>Send to Clippy</b> and <b>Get from Clippy</b> in the "
+            "Shortcuts app. To make it faster, set up one or both of these. You can "
+            "also do it later in iOS sync settings."), False, False, 0)
         linked.pack_start(self._mini_card(
-            "Next: set up Back Tap",
-            "On the iPhone, open Settings → Accessibility → Touch → Back Tap. "
-            "Set Double Tap to Send to Clippy and Triple Tap to Get from Clippy. "
-            "Then tap the back of the iPhone twice to send what you copied. "
-            "On an iPad, run the two shortcuts from a widget instead."), False, False, 0)
+            "Back Tap",
+            "Tap the back of the iPhone twice to send, three times to get. "
+            "Takes a minute in the iPhone's Settings.",
+            self._button("Show the steps", lambda _b: self._sheet_go("sbt")),
+            tag="Optional"), False, False, 0)
         linked.pack_start(self._mini_card(
-            "Send every copy automatically · optional",
-            "Needs the free Clip app. You can also do this later in iOS sync "
-            "settings.",
-            self._button("Set up…", lambda _b: self._sheet_go("s3a"))), False, False, 0)
+            "Send every copy automatically",
+            "Everything you copy on the iPhone arrives here by itself. Needs the "
+            "free Clip app.",
+            self._button("Set up…", lambda _b: self._sheet_go("s3a")),
+            tag="Optional"), False, False, 0)
         sh["linkedbox"] = linked
         s2.pack_start(linked, False, False, 0)
         sh["back2"] = self._button("Back", lambda _b: self._sheet_go("s1"))
@@ -852,6 +893,27 @@ class SettingsWindow:
                                    "primary-btn")))
         stack.add_named(s3a, "s3a")
 
+        # -- sbt: Back Tap, step by step
+        sbt = vbox()
+        sbt.pack_start(self._steps([
+            ("On the iPhone, open the Settings app:", ["Settings"]),
+            ("Go to <b>Back Tap</b>:", ["Accessibility", "Touch", "Back Tap"]),
+            ("Tap <b>Double Tap</b>. Scroll to the end of the list and choose "
+             "<b>Send to Clippy</b>, under <i>Shortcuts</i>.", None),
+            ("Go back. Tap <b>Triple Tap</b> and choose <b>Get from Clippy</b>.", None),
+            ("Try it: copy some text on the iPhone, then tap the back of the iPhone "
+             "twice. The text appears in Clippy.", None),
+        ]), False, False, 0)
+        note = self._text("No Back Tap on an iPad: add the two shortcuts to a widget "
+                          "or the Home Screen instead.")
+        note.get_style_context().add_class("settings-desc")
+        sbt.pack_start(note, False, False, 0)
+        sh["backbt"] = self._button("Back", lambda _b: self._sheet_go("s2"))
+        footer(sbt, left=(sh["backbt"],),
+               right=(self._button("Done", lambda _b: self._sheet_close(),
+                                   "primary-btn"),))
+        stack.add_named(sbt, "sbt")
+
         # -- s3b: shortcut 5
         s3b = vbox()
         s3b.pack_start(self._text(
@@ -887,7 +949,8 @@ class SettingsWindow:
         n = {"s1": 1, "s2": 2}.get(step, 3)
         titles = {"s1": "Add an iPhone", "s2": "Link it",
                   "s3a": "Send every copy automatically",
-                  "s3b": "Send every copy automatically"}
+                  "s3b": "Send every copy automatically",
+                  "sbt": "Set up Back Tap"}
         title = titles[step]
         if sh["existing"] and step == "s2":
             title = f"Link {sh['name']} again"
@@ -897,6 +960,7 @@ class SettingsWindow:
         else:
             sh["dots"].set_text(" ".join("●" if i == n else "○" for i in (1, 2, 3)))
         sh["back3a"].set_visible(not sh["direct"])
+        sh["backbt"].set_visible(not sh["direct"])
         self._sheet_state()
 
     def _sheet_state(self):
