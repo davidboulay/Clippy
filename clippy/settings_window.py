@@ -995,7 +995,10 @@ class SettingsWindow:
         top.pack_end(sh["dots"], False, False, 0)
         body.pack_start(top, False, False, 0)
         stack = Gtk.Stack()
-        stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        # No fade while the window opens: it would first show page 1 (the
+        # shortcut codes) and fade to the page asked for. Fades start below,
+        # once the right page is up.
+        stack.set_transition_type(Gtk.StackTransitionType.NONE)
         stack.set_vhomogeneous(False)
         stack.set_interpolate_size(True)
         sh["stack"] = stack
@@ -1244,11 +1247,14 @@ class SettingsWindow:
         win.connect("delete-event", lambda *_: (self._sheet_cancel(), True)[1])
         win.connect("key-press-event", lambda _w, e: (
             self._sheet_cancel() or True) if e.keyval == Gdk.KEY_Escape else False)
-        win.show_all()
+        body.show_all()  # realise the pages, window still hidden
         if phone is not None:
             self._sheet_show_code()
         self._sheet_go(step)
         self._refresh_iphones()
+        win.show()
+        GLib.idle_add(lambda: stack.set_transition_type(
+            Gtk.StackTransitionType.CROSSFADE) and False)
 
     def _sheet_go(self, step):
         sh = self._sheet
