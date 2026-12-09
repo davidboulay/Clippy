@@ -33,7 +33,7 @@ Shortcuts app talks to Clippy on your local network. Tap the back of the iPhone
 to send or get a clip, or let every copy go across by itself. See
 [iOS sync](#ios-sync-iphone-and-ipad).
 
-<img src="docs/screenshot-panel.png" alt="Clippy on Linux: the panel along the bottom of the screen, with tabs, a search field, type filters and tiles for text, images and a PDF">
+<img src="docs/screenshot-panel.jpg" alt="Clippy on Linux: the panel along the bottom of a desktop, with tabs, a search field, type filters and tiles for text, images and a PDF">
 
 <sub>**Linux** — the panel, in your desktop's own theme colours (COSMIC, Hyprland/Omarchy, KDE Plasma). Tabs, search, type filters, and the keyboard hints along the bottom.</sub>
 
