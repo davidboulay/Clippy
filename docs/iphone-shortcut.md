@@ -6,7 +6,21 @@ shortcut (iCloud links, in `clippy/iphone.py`). This page is how they are
 built, to change or rebuild them, plus the tethering tutorial (section 5),
 which is not shared.
 
-Four shortcuts. **Each numbered section below (1–4) is a separate shortcut:**
+**Install (most people):** scan the codes in Settings → iPhone, or open
+these links on the iPhone, in this order:
+
+1. [Clippy Sign](https://www.icloud.com/shortcuts/1af75bc68f714776a6ea4179c26bdef0)
+2. [Clippy Link](https://www.icloud.com/shortcuts/3e34bd279f304e59ba279e976d8786a3)
+3. [Send to Clippy](https://www.icloud.com/shortcuts/a03aa44c43fb4393b7a167d69aa42861)
+4. [Get from Clippy](https://www.icloud.com/shortcuts/2e5b79548ea84fbfac0d9c4943f5b3e8)
+5. [Automatic send with the Clip app](https://www.icloud.com/shortcuts/3e02756907c547208967fb9997734920)
+   (its trigger is Clip from TestFlight; with Clip from AltStore, pick Clip
+   again in the trigger)
+
+Keep their names: they call each other by name. Then run **Clippy Link** and
+scan the code Clippy shows.
+
+**Building them (to change or rebuild them):** four shortcuts. **Each numbered section below (1–4) is a separate shortcut:**
 in the Shortcuts app, tap **+**, give it the section's name, and add that
 section's actions. Section 5 is not a shortcut: it hooks them to Back Tap and
 the Clip app. One helper does the signing, so the other three stay short:
@@ -195,13 +209,16 @@ turn **Confirm Before Run** off (the old "Run Immediately").
    If Network Name has any value
        Run Shortcut: Send to Clippy
    Otherwise
-       Get File from Folder: Shortcuts, clippy-near-laptop.txt  (Error If Not Found: off)
+       Get File from Folder: clippy-near-laptop.txt  (folder untouched; Error If Not Found: off)
        Get Text from Input: File
        If Text is "on"
            Run Shortcut: Send to Clippy
        End If
    End If
    ```
+
+   A new *Get File from Folder* has *Error If Not Found* **on**: turn it off,
+   or every copy on mobile data fails for people without this tutorial.
 
 The computer must be paired with the iPhone by Bluetooth once (it shows in
 iPhone Settings → Bluetooth → My Devices). One case still shows errors: the
