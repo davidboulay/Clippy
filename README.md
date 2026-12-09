@@ -348,19 +348,27 @@ There is no App Store app. Clippy gives you four shortcuts for Apple's
 **Shortcuts** app, and they talk to Clippy on your local network. Nothing goes
 through a cloud.
 
-<img src="docs/screenshot-ios-sync.png" width="660" alt="Clippy settings, iOS sync page: two linked devices, the connection, and optional automatic sending">
+<img src="docs/screenshot-ios-sync.png" width="660" alt="Clippy settings, iOS sync page: two linked devices, the connection, and three optional faster ways to send: Back Tap, automatic sending and the hotspot">
 
 ### Set it up
 
 1. In Clippy: **Settings → iOS sync → Add iPhone or iPad…**
-2. On the iPhone, scan the four codes with the Camera and tap **Add Shortcut**
-   for each one. Keep their names.
-3. Scan the link code that Clippy shows next with the iPhone's **Camera** and
-   tap **Open in Shortcuts**. The device turns green in the list.
+2. Install the four shortcuts, one by one: scan the code with the iPhone's
+   Camera, tap **Add Shortcut**, then click **Next shortcut**. Keep their names.
 
-<img src="docs/screenshot-add-ios.png" width="480" alt="The Add iPhone or iPad window: a name field and four QR codes, one per shortcut">
+   <img src="docs/screenshot-add-ios.png" width="480" alt="The Add iPhone or iPad window: a name field, the four shortcuts as a list, and the code of the selected one">
+
+3. Scan the link code that Clippy shows next with the iPhone's **Camera** and
+   tap **Open in Shortcuts**. The status turns from amber to green when the
+   device is linked.
+
+   <img src="docs/screenshot-ios-link.png" width="480" alt="The link step: an animated phone scanning a code, the link code, and an amber Waiting for the iPhone status">
 
 ### Send and get clips
+
+The shortcuts work from the Shortcuts app as soon as the device is linked.
+Three optional ways make it faster. Clippy shows the steps for each one on the
+iOS sync page.
 
 - **Back Tap** (iPhone): in iOS **Settings → Accessibility → Touch → Back
   Tap**, set **Double Tap** to *Send to Clippy* and **Triple Tap** to *Get
@@ -373,7 +381,8 @@ through a cloud.
   [step-by-step guide](https://davidboulay.com/apps/clippy/install-clip/) shows
   every screen.
 - **When the computer uses the iPhone's hotspot**: two extra iPhone
-  automations keep automatic sending on. See the tutorial in
+  automations keep automatic sending on. Clippy shows how to build them, with
+  pictures; the same steps are in
   [docs/iphone-shortcut.md](docs/iphone-shortcut.md#5-triggers).
 
 <img src="docs/screenshot-ios-auto.png" width="480" alt="Optional automatic sending: install the Clip app with AltStore (recommended) or TestFlight">
