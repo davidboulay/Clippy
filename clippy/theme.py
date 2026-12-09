@@ -431,6 +431,12 @@ popover.dropdown-popover {{
 }}
 .row-icon image {{ color: {c['accent']}; }}
 
+.sheet-scroll scrollbar {{ background: transparent; border: none; }}
+.sheet-scroll scrollbar slider {{
+    min-width: 6px; border-radius: 3px; background-color: {c['border']};
+}}
+.sheet-scroll scrollbar slider:hover {{ background-color: {c['dim']}; }}
+
 /* Numbered steps (Back Tap) */
 .step-num {{
     background-color: {c['accent']}; color: {c['on_accent']}; border-radius: 14px;

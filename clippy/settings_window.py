@@ -1220,6 +1220,10 @@ class SettingsWindow:
         for child in tet.get_children():
             tet.remove(child)
             inner.pack_start(child, False, False, 0)
+        # A scrollbar in its own column, not drawn over the text, with a gap.
+        tscroll.set_overlay_scrolling(False)
+        tscroll.get_style_context().add_class("sheet-scroll")
+        inner.set_margin_end(14)
         tscroll.add(inner)
         tet.pack_start(tscroll, True, True, 0)
         footer(tet, right=(self._button("Done", lambda _b: self._sheet_close(),
