@@ -207,8 +207,8 @@ def _ago(ts) -> str:
 
 def _show_link(link: str) -> None:
     from . import iphone
-    print("Scan this with the Clippy shortcut on the iPhone:\n")
-    if not iphone.print_qr(link):
+    print("Scan this with the iPhone's Camera (or inside Clippy Link):\n")
+    if not iphone.print_qr(iphone.link_url(link)):
         print("  (install 'qrencode' to see it as a QR code here)")
     print(f"\nLink text (what the QR code holds; it contains the key, keep it private):\n  {link}")
 

@@ -69,7 +69,7 @@ API = "/iphone/v1"
 # trigger names one computer. Build steps: docs/iphone-shortcut.md.
 SHORTCUTS = (
     ("Clippy Sign", "https://www.icloud.com/shortcuts/1af75bc68f714776a6ea4179c26bdef0"),
-    ("Clippy Link", "https://www.icloud.com/shortcuts/3e34bd279f304e59ba279e976d8786a3"),
+    ("Clippy Link", "https://www.icloud.com/shortcuts/3f1679f92c804594b1b0b771822c2f5a"),
     ("Send to Clippy", "https://www.icloud.com/shortcuts/a03aa44c43fb4393b7a167d69aa42861"),
     ("Get from Clippy", "https://www.icloud.com/shortcuts/2e5b79548ea84fbfac0d9c4943f5b3e8"),
     ("Automatic send with the Clip app",
@@ -959,6 +959,17 @@ def _safe_unlink(p: str) -> None:
         os.unlink(p)
     except OSError:
         pass
+
+
+def link_url(link: str) -> str:
+    """The link code as a shortcuts:// address: scanned with the Camera, it
+    opens Shortcuts and runs Clippy Link with ``link`` as input, so a user who
+    skips "run Clippy Link" still links. Clippy Link (since 2026-12-09) cuts
+    everything up to ``text=`` and URL-decodes the rest, so the same code also
+    works when scanned from inside the shortcut."""
+    from urllib.parse import quote
+    return ("shortcuts://run-shortcut?name=Clippy%20Link&input=text&text="
+            + quote(link, safe=""))
 
 
 def print_qr(text: str, out=sys.stdout) -> bool:

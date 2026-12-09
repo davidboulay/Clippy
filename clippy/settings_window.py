@@ -25,7 +25,6 @@ WEBSITE_URL = ("https://davidboulay.com/apps/clippy/?" + _UTM
                + "&utm_campaign=settings_about&utm_content=website")
 GITHUB_URL = f"https://github.com/{updates.REPO}"
 ISSUES_URL = GITHUB_URL + "/issues"
-TETHER_URL = GITHUB_URL + "/blob/main/docs/iphone-shortcut.md#5-triggers"
 
 
 def clip_guide_url(route: str) -> str:
@@ -101,6 +100,241 @@ def _qr_pixbuf(text: str, scale: int = 5):
         return loader.get_pixbuf()
     except Exception:
         return None
+
+
+def _accent_icon(name, size, widget=None):
+    """One of Clippy's line icons (icons/symbolic/<name>.svg) in the theme's
+    accent colour. Loaded directly, not through the icon theme: GTK's
+    symbolic recolouring fills every shape, which turns outlines into blobs."""
+    from gi.repository import GdkPixbuf
+    from . import theme as _theme
+    try:
+        accent = _theme._palette(_theme.resolve_dark())["accent"]
+        if not str(accent).startswith("#"):
+            nums = [int(float(x)) for x in str(accent).split("(")[1].split(")")[0].split(",")[:3]]
+            accent = "#%02x%02x%02x" % tuple(nums)
+        svg = (config.PACKAGE_ROOT / "icons" / "symbolic" / f"{name}.svg").read_text()
+        svg = svg.replace("#bebebe", accent)
+        scale = widget.get_scale_factor() if widget is not None else 1
+        loader = GdkPixbuf.PixbufLoader.new_with_type("svg")
+        loader.set_size(size * scale, size * scale)
+        loader.write(svg.encode())
+        loader.close()
+        pix = loader.get_pixbuf()
+        if scale > 1:
+            surf = Gdk.cairo_surface_create_from_pixbuf(pix, scale, None)
+            return Gtk.Image.new_from_surface(surf)
+        return Gtk.Image.new_from_pixbuf(pix)
+    except Exception:
+        return Gtk.Image()
+
+
+class ScanAnimation(Gtk.DrawingArea):
+    """A phone that scans a QR code, on a loop: it lifts, the viewfinder
+    finds the code, a scan line sweeps it, and the "Open in Shortcuts" banner
+    drops in. Drawn with cairo, so it needs no image files and follows the
+    window's scale."""
+
+    PERIOD = 3.2  # seconds per loop
+
+    def __init__(self, accent=(0.35, 0.55, 0.98)):
+        super().__init__()
+        self.set_size_request(150, 250)
+        self._accent = accent
+        import random
+        rnd = random.Random(7)
+        self._grid = [[rnd.random() < 0.5 for _ in range(9)] for _ in range(9)]
+        self._t0 = None
+        self._tick = self.add_tick_callback(self._on_tick)
+        self.connect("draw", self._draw)
+        self.connect("destroy", lambda *_: self.remove_tick_callback(self._tick))
+
+    def _on_tick(self, _w, clock):
+        now = clock.get_frame_time() / 1e6
+        if self._t0 is None:
+            self._t0 = now
+        self._t = (now - self._t0) % self.PERIOD
+        self.queue_draw()
+        return True
+
+    @staticmethod
+    def _rrect(cr, x, y, w, h, r):
+        import math
+        cr.new_sub_path()
+        cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+        cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+        cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+        cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+        cr.close_path()
+
+    def _draw(self, _w, cr):
+        import math
+        t = getattr(self, "_t", 0.0)
+        p = t / self.PERIOD
+        W, H = self.get_allocated_width(), self.get_allocated_height()
+        bob = math.sin(p * 2 * math.pi) * 4
+        pw, ph = 120, 230
+        x0, y0 = (W - pw) / 2, (H - ph) / 2 + bob
+        # body and screen
+        self._rrect(cr, x0, y0, pw, ph, 22)
+        cr.set_source_rgb(0.12, 0.12, 0.13)
+        cr.fill_preserve()
+        cr.set_source_rgb(0.42, 0.42, 0.45)
+        cr.set_line_width(2)
+        cr.stroke()
+        sx, sy, sw, shh = x0 + 7, y0 + 7, pw - 14, ph - 14
+        self._rrect(cr, sx, sy, sw, shh, 16)
+        cr.set_source_rgb(0.05, 0.05, 0.06)
+        cr.fill()
+        self._rrect(cr, x0 + pw / 2 - 18, y0 + 12, 36, 9, 4.5)  # island
+        cr.set_source_rgb(0, 0, 0)
+        cr.fill()
+        # the code in the viewfinder, getting into focus
+        focus = min(1.0, p / 0.25)
+        q = 62
+        qx, qy = sx + (sw - q) / 2, sy + 62
+        cr.set_source_rgba(1, 1, 1, 0.35 + 0.65 * focus)
+        cr.rectangle(qx - 5, qy - 5, q + 10, q + 10)
+        cr.fill()
+        cell = q / 9
+        cr.set_source_rgb(0.05, 0.05, 0.06)
+        for r, row in enumerate(self._grid):
+            for c, on in enumerate(row):
+                finder = (r < 3 and c < 3) or (r < 3 and c > 5) or (r > 5 and c < 3)
+                if finder:
+                    edge = r in (0, 2, 6, 8) or c in (0, 2, 6, 8)
+                    on = edge or (r in (1, 7) and c in (1, 7))
+                if on:
+                    cr.rectangle(qx + c * cell, qy + r * cell, cell + 0.3, cell + 0.3)
+        cr.fill()
+        # viewfinder corners
+        ar, ag, ab = (1.0, 0.8, 0.0)
+        cr.set_source_rgb(ar, ag, ab)
+        cr.set_line_width(3)
+        m, L = 12, 12
+        for cx, cy, dx, dy in ((qx - m, qy - m, 1, 1), (qx + q + m, qy - m, -1, 1),
+                               (qx - m, qy + q + m, 1, -1), (qx + q + m, qy + q + m, -1, -1)):
+            cr.move_to(cx, cy + dy * L)
+            cr.line_to(cx, cy)
+            cr.line_to(cx + dx * L, cy)
+        cr.stroke()
+        # the scan line sweeps once
+        if 0.25 <= p < 0.6:
+            k = (p - 0.25) / 0.35
+            ly = qy - 4 + k * (q + 8)
+            r_, g_, b_ = self._accent
+            grad_h = 14
+            import cairo
+            g = cairo.LinearGradient(0, ly - grad_h, 0, ly)
+            g.add_color_stop_rgba(0, r_, g_, b_, 0)
+            g.add_color_stop_rgba(1, r_, g_, b_, 0.45)
+            cr.set_source(g)
+            cr.rectangle(qx - 6, ly - grad_h, q + 12, grad_h)
+            cr.fill()
+            cr.set_source_rgb(r_, g_, b_)
+            cr.rectangle(qx - 6, ly - 1, q + 12, 2.5)
+            cr.fill()
+        # the banner drops in
+        if p >= 0.6:
+            k = min(1.0, (p - 0.6) / 0.12)
+            by = sy + 26 - (1 - k) * 30
+            self._rrect(cr, sx + 6, by, sw - 12, 26, 9)
+            cr.set_source_rgba(0.95, 0.95, 0.97, k)
+            cr.fill()
+            cr.set_source_rgba(0.1, 0.1, 0.12, k)
+            cr.select_font_face("Sans", 0, 1)
+            cr.set_font_size(9.5)
+            txt = "Open in Shortcuts"
+            ext = cr.text_extents(txt)
+            cr.move_to(sx + sw / 2 - ext.width / 2 - ext.x_bearing, by + 17)
+            cr.show_text(txt)
+            # a tap on it
+            if p > 0.8:
+                k2 = (p - 0.8) / 0.2
+                cr.set_source_rgba(1, 1, 1, 0.55 * (1 - k2))
+                cr.arc(sx + sw / 2, by + 13, 6 + 16 * k2, 0, 2 * math.pi)
+                cr.fill()
+        # caption under the code
+        cr.set_source_rgba(1, 1, 1, 0.55)
+        cr.select_font_face("Sans", 0, 0)
+        cr.set_font_size(9)
+        txt = "Camera"
+        ext = cr.text_extents(txt)
+        cr.move_to(sx + sw / 2 - ext.width / 2 - ext.x_bearing, sy + shh - 18)
+        cr.show_text(txt)
+        return False
+
+
+class Dropdown(Gtk.MenuButton):
+    """A drop-down list: a button with the current choice and a chevron, and
+    a popover with one row per choice and a check on the current one. It
+    replaces GtkComboBoxText, whose menu (with scroll arrows) looked out of
+    place. Same calls as the combo it replaces: append(), set_active_id(),
+    get_active_id(), and connect("changed", cb) with cb(dropdown)."""
+
+    def __init__(self):
+        super().__init__()
+        self.get_style_context().add_class("dropdown")
+        self._items = []
+        self._active = None
+        self._cbs = []
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self._label = Gtk.Label(xalign=0.0)
+        box.pack_start(self._label, True, True, 0)
+        box.pack_end(Gtk.Image.new_from_icon_name("pan-down-symbolic", Gtk.IconSize.MENU),
+                     False, False, 0)
+        self.add(box)
+        self._pop = Gtk.Popover()
+        self._pop.get_style_context().add_class("dropdown-popover")
+        self._list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        for m in ("top", "bottom", "start", "end"):
+            getattr(self._list, f"set_margin_{m}")(6)
+        self._pop.add(self._list)
+        self.set_popover(self._pop)
+
+    def append(self, item_id, label):
+        self._items.append((item_id, label))
+        row = Gtk.Button()
+        row.get_style_context().add_class("dropdown-row")
+        h = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        h.pack_start(Gtk.Label(label=label, xalign=0.0), True, True, 0)
+        check = Gtk.Image.new_from_icon_name("object-select-symbolic", Gtk.IconSize.MENU)
+        check.set_no_show_all(True)
+        h.pack_end(check, False, False, 0)
+        row.add(h)
+        row._check = check
+        row.connect("clicked", lambda _b: (self._pop.popdown(), self._pick(item_id)))
+        self._list.pack_start(row, False, False, 0)
+        self._list.show_all()
+        self._sync()
+
+    def connect(self, signal, cb, *args):
+        if signal == "changed":
+            self._cbs.append((cb, args))
+            return 0
+        return super().connect(signal, cb, *args)
+
+    def _pick(self, item_id):
+        if item_id == self._active:
+            return
+        self.set_active_id(item_id)
+        for cb, args in self._cbs:
+            cb(self, *args)
+
+    def set_active_id(self, item_id):
+        if item_id is None or not any(i == item_id for i, _l in self._items):
+            return False
+        self._active = item_id
+        self._sync()
+        return True
+
+    def get_active_id(self):
+        return self._active
+
+    def _sync(self):
+        self._label.set_text(next((l for i, l in self._items if i == self._active), ""))
+        for row, (i, _l) in zip(self._list.get_children(), self._items):
+            row._check.set_visible(i == self._active)
 
 
 class FirewallCard:
@@ -239,6 +473,7 @@ class SettingsWindow:
         self._capturing = False
 
         self.window = Gtk.Window(title="Clippy Settings")
+        self.window.set_icon_name("clippy")
         self.window.set_skip_taskbar_hint(True)
         self.window.set_skip_pager_hint(True)
         self.window.set_resizable(True)
@@ -312,9 +547,17 @@ class SettingsWindow:
         card.pack_start(widget, False, False, 0)
         return widget
 
-    def _row(self, card, label, desc=None, control=None):
-        """A card row; returns its description label (to update it later)."""
+    def _row(self, card, label, desc=None, control=None, icon=None):
+        """A card row; returns its description label (to update it later).
+        ``icon`` names a symbolic icon shown in an accent tile on the left."""
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        if icon:
+            tile = Gtk.Box()
+            tile.get_style_context().add_class("row-icon")
+            tile.set_valign(Gtk.Align.CENTER)
+            img = _accent_icon(icon, 20, self.window)
+            tile.pack_start(img, True, True, 0)
+            row.pack_start(tile, False, False, 0)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         text.set_valign(Gtk.Align.CENTER)
         name = Gtk.Label(label=label)
@@ -408,6 +651,18 @@ class SettingsWindow:
         entry_box.pack_start(self._sync_entry, False, False, 0)
         entry_box.pack_start(self._button("Pair", self._on_pair_clicked), False, False, 0)
         self._row(pair, "Or enter a code from the other device", None, entry_box)
+        self._code_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self._code_box.get_style_context().add_class("code-box")
+        self._code_box.set_no_show_all(True)
+        self._code_lbl = Gtk.Label()
+        self._code_lbl.get_style_context().add_class("code-digits")
+        self._code_box.pack_start(self._code_lbl, False, False, 0)
+        self._code_hint = Gtk.Label()
+        self._code_hint.set_line_wrap(True)
+        self._code_hint.set_justify(Gtk.Justification.CENTER)
+        self._code_hint.get_style_context().add_class("settings-desc")
+        self._code_box.pack_start(self._code_hint, False, False, 0)
+        page.pack_start(self._code_box, False, False, 0)
         self._sync_status_lbl = self._footnote(page)
 
         # Per-device list: one row each (online dot, name, Unpair), rebuilt by
@@ -416,7 +671,7 @@ class SettingsWindow:
         self._sync_check_lbl = self._footnote(page)
 
         opts = self._card(page, "Options")
-        self._sync_size = Gtk.ComboBoxText()
+        self._sync_size = Dropdown()
         self._size_opts = [("128 MB", 128), ("256 MB", 256), ("512 MB", 512),
                            ("1 GB", 1024), ("2 GB", 2048)]
         cur_mb = int(settings.get("sync_max_bytes")) // (1024 * 1024)
@@ -490,26 +745,68 @@ class SettingsWindow:
                 recheck=firewall.iphone_block, on_fixed=fw_fixed)
             page.pack_start(card.widget, False, False, 0)
 
-        add_btn = self._button("Add iPhone or iPad…", lambda _b: self._open_sheet("s1"),
-                               "primary-btn")
-        self._iphone_box = self._card(page, "Your devices", add_btn)
+        self._iphone_box = self._card(page, "Your devices")
         self._iphone_msg = self._footnote(page)
 
         conn = self._card(page, "Connection")
         self._iphone_where = self._row(conn, "This computer", " ")
 
-        auto = self._card(page, "Sending automatically · optional")
+        # Optional and secondary: hidden until a device is linked, and drawn
+        # apart from the main setup (no card fill, a dashed edge, a pill).
+        opt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        opt.set_no_show_all(True)
+        self._auto_section = opt
+        page.pack_start(opt, False, False, 0)
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        head.get_style_context().add_class("card-heading")
+        head.get_style_context().add_class("optional-heading")
+        hl = Gtk.Label(label="Faster ways to send and get", xalign=0.0)
+        head.pack_start(hl, False, False, 0)
+        pill = Gtk.Label(label="Optional")
+        pill.get_style_context().add_class("pill")
+        head.pack_start(pill, False, False, 0)
+        opt.pack_start(head, False, False, 0)
+        auto = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        auto.get_style_context().add_class("card")
+        auto.get_style_context().add_class("card-optional")
+        opt.pack_start(auto, False, False, 0)
+        # The three buttons share one width, so the column lines up.
+        same = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+
+        def sized(btn):
+            same.add_widget(btn)
+            return btn
+        self._row(auto, "Back Tap",
+                  "Tap the back of the iPhone twice to send, three times to get.",
+                  sized(self._button("Show the steps",
+                                     lambda _b: self._open_sheet("sbt", direct=True))),
+                  icon="clippy-backtap-symbolic")
         self._row(auto, "Send every copy automatically",
                   "Whatever you copy on the iPhone arrives here, on any Wi‑Fi this "
                   "computer is on. Needs the free Clip app and shortcut 5.",
-                  self._button("Set up…", lambda _b: self._open_sheet("s3a", direct=True)))
+                  sized(self._button("Set up…",
+                                     lambda _b: self._open_sheet("s3a", direct=True))),
+                  icon="clippy-autosend-symbolic")
         self._row(auto, "Also when this computer uses your iPhone's hotspot",
                   "Copies are sent automatically even when the iPhone isn't on "
                   "Wi‑Fi. Needs two iPhone automations that detect this computer "
                   "by Bluetooth. Build them once with the tutorial.",
-                  self._button("Tutorial", lambda _b: self._open_url(TETHER_URL)))
+                  sized(self._button("Show the steps",
+                                     lambda _b: self._open_sheet("tether", direct=True))),
+                  icon="clippy-hotspot-symbolic")
         self._sheet = None
         self._refresh_iphones()
+
+    def _add_device_row(self):
+        btn = Gtk.Button()
+        btn.get_style_context().add_class("add-row")
+        h = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        h.pack_start(Gtk.Image.new_from_icon_name("list-add-symbolic", Gtk.IconSize.BUTTON),
+                     False, False, 0)
+        h.pack_start(Gtk.Label(label="Add iPhone or iPad…", xalign=0.0), True, True, 0)
+        btn.add(h)
+        btn.connect("clicked", lambda _b: self._open_sheet("s1"))
+        return btn
 
     # -- Add iPhone sheet ---------------------------------------------------
     # s1 install the four shortcuts -> s2 link (Cancel until linked, then
@@ -530,6 +827,57 @@ class SettingsWindow:
         cell.pack_start(lbl, False, False, 0)
         return cell
 
+    def _qr_picker(self, shortcuts):
+        """One large code at a time: the shortcuts as a list on the left, the
+        chosen one's code on the right. Several codes side by side were too
+        close: the Camera kept reading a neighbour (seen on a real iPhone)."""
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=24)
+        box.set_halign(Gtk.Align.CENTER)
+        picks = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        picks.set_valign(Gtk.Align.CENTER)
+        codes = Gtk.Stack()
+        codes.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        buttons = []
+
+        def choose(i):
+            codes.set_visible_child_name(str(i))
+            for j, b in enumerate(buttons):
+                ctx = b.get_style_context()
+                (ctx.add_class if j == i else ctx.remove_class)("selected")
+            nxt.set_visible(i < len(shortcuts) - 1)
+            nxt._target = i + 1
+
+        for i, (name, url) in enumerate(shortcuts):
+            b = Gtk.Button()
+            b.get_style_context().add_class("qr-pick")
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            num = Gtk.Label(label=str(i + 1))
+            num.get_style_context().add_class("step-num")
+            row.pack_start(num, False, False, 0)
+            row.pack_start(Gtk.Label(label=name, xalign=0.0), True, True, 0)
+            b.add(row)
+            b.connect("clicked", lambda _b, i=i: choose(i))
+            picks.pack_start(b, False, False, 0)
+            buttons.append(b)
+            cell = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            pix = _qr_pixbuf(url, scale=5)
+            if pix is not None:
+                cell.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
+            lbl = Gtk.Label()
+            lbl.set_markup(f"<a href=\"{GLib.markup_escape_text(url)}\">"
+                           f"{GLib.markup_escape_text(name)}</a>")
+            lbl.set_tooltip_text(url)
+            lbl.get_style_context().add_class("qr-name")
+            cell.pack_start(lbl, False, False, 0)
+            codes.add_named(cell, str(i))
+        nxt = self._button("Next shortcut ›", lambda b: choose(b._target), "link-btn")
+        picks.pack_start(nxt, False, False, 8)
+        box.pack_start(picks, False, False, 0)
+        box.pack_start(codes, False, False, 0)
+        choose(0)
+        nxt.set_no_show_all(False)
+        return box
+
     @staticmethod
     def _text(markup, cls="settings-desc"):
         lbl = Gtk.Label()
@@ -540,7 +888,7 @@ class SettingsWindow:
         lbl.get_style_context().add_class(cls)
         return lbl
 
-    def _mini_card(self, title, desc, button=None, logo=None):
+    def _mini_card(self, title, desc, button=None, logo=None, tag=None):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.get_style_context().add_class("mini-card")
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -550,13 +898,58 @@ class SettingsWindow:
         t.set_xalign(0.0)
         t.set_line_wrap(True)
         t.get_style_context().add_class("mini-title")
-        head.pack_start(t, True, True, 0)
+        head.pack_start(t, False, False, 0)
+        if tag:
+            pill = Gtk.Label(label=tag)
+            pill.get_style_context().add_class("pill")
+            pill.set_valign(Gtk.Align.CENTER)
+            head.pack_start(pill, False, False, 0)
         box.pack_start(head, False, False, 0)
         box.pack_start(self._text(GLib.markup_escape_text(desc)), False, False, 0)
         if button is not None:
             button.set_halign(Gtk.Align.START)
             box.pack_start(button, False, False, 2)
         return box
+
+    def _steps(self, steps):
+        """Numbered steps, each a big number, a line of text and, optionally,
+        the path to tap as a row of chips (Settings › Accessibility › …)."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        for i, (markup, path) in enumerate(steps, 1):
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            num = Gtk.Label(label=str(i))
+            num.get_style_context().add_class("step-num")
+            num.set_valign(Gtk.Align.START)
+            row.pack_start(num, False, False, 0)
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            col.pack_start(self._text(markup), False, False, 0)
+            if path:
+                chips = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+                for j, part in enumerate(path):
+                    if j:
+                        sep = Gtk.Label(label="›")
+                        sep.get_style_context().add_class("settings-desc")
+                        chips.pack_start(sep, False, False, 0)
+                    c = Gtk.Label(label=part)
+                    c.get_style_context().add_class("path-chip")
+                    chips.pack_start(c, False, False, 0)
+                col.pack_start(chips, False, False, 0)
+            row.pack_start(col, True, True, 0)
+            box.pack_start(row, False, False, 0)
+        return box
+
+    @staticmethod
+    def _guide_image(name, width):
+        """A picture from clippy/guide/, scaled to ``width``; None if missing."""
+        from gi.repository import GdkPixbuf
+        try:
+            pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                str(config.PACKAGE_ROOT / "guide" / name), width, -1, True)
+        except Exception:
+            return None
+        img = Gtk.Image.new_from_pixbuf(pix)
+        img.get_style_context().add_class("guide-shot")
+        return img
 
     @staticmethod
     def _logo(name, size=36):
@@ -602,7 +995,10 @@ class SettingsWindow:
         top.pack_end(sh["dots"], False, False, 0)
         body.pack_start(top, False, False, 0)
         stack = Gtk.Stack()
-        stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        # No fade while the window opens: it would first show page 1 (the
+        # shortcut codes) and fade to the page asked for. Fades start below,
+        # once the right page is up.
+        stack.set_transition_type(Gtk.StackTransitionType.NONE)
         stack.set_vhomogeneous(False)
         stack.set_interpolate_size(True)
         sh["stack"] = stack
@@ -633,14 +1029,11 @@ class SettingsWindow:
         name_row.pack_start(sh["entry"], True, True, 0)
         s1.pack_start(name_row, False, False, 0)
         s1.pack_start(self._text(
-            "<b>Install the four shortcuts.</b> On the iPhone, scan each code with "
-            "the Camera and tap <b>Add Shortcut</b>. Keep their names: they call each "
-            "other by name. No other app needed."), False, False, 0)
-        grid = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        grid.set_homogeneous(True)
-        for n, (name, url) in enumerate(iphone.SHORTCUTS[:4], 1):
-            grid.pack_start(self._qr_cell(name, url, n), True, True, 0)
-        s1.pack_start(grid, False, False, 4)
+            "<b>Install the four shortcuts, one by one.</b> Scan the code with the "
+            "iPhone's Camera and tap <b>Add Shortcut</b>, then click <b>Next shortcut</b>. "
+            "Keep their names: they call each other by name. No other app needed."),
+            False, False, 0)
+        s1.pack_start(self._qr_picker(iphone.SHORTCUTS[:4]), False, False, 4)
         sh["s1msg"] = self._text("", "danger")
         s1.pack_start(sh["s1msg"], False, False, 0)
         footer(s1, right=(self._button("Cancel", lambda _b: self._sheet_cancel()),
@@ -651,15 +1044,47 @@ class SettingsWindow:
         # -- s2: the link code, then the result
         s2 = vbox()
         sh["s2text"] = self._text(
-            "<b>Run Clippy Link</b> on the iPhone and scan this code.")
+            "Scan this code with the iPhone's Camera, then tap <b>Open in Shortcuts</b>. "
+            "Scanning it in <b>Clippy Link</b> works too.")
         s2.pack_start(sh["s2text"], False, False, 0)
         sh["qr"] = Gtk.Image()
-        sh["qr"].set_halign(Gtk.Align.CENTER)
-        s2.pack_start(sh["qr"], False, False, 0)
+        qrrow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=28)
+        qrrow.set_halign(Gtk.Align.CENTER)
+        sh["anim"] = ScanAnimation()
+        sh["anim"].set_valign(Gtk.Align.CENTER)
+        qrrow.pack_start(sh["anim"], False, False, 0)
+        qrrow.pack_start(sh["qr"], False, False, 0)
+        s2.pack_start(qrrow, False, False, 0)
+        hint = self._text("If the iPhone says it can't find Clippy Link, go back and "
+                          "install the shortcuts first.")
+        hint.get_style_context().add_class("settings-desc")
+        hint.set_justify(Gtk.Justification.CENTER)
+        hint.set_halign(Gtk.Align.CENTER)
+        s2.pack_start(hint, False, False, 0)
+        sh["s2hint"] = hint
+        pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        pill.set_halign(Gtk.Align.CENTER)
+        pill.get_style_context().add_class("status-pill")
+        pill.get_style_context().add_class("pending")
+        sh["dot"] = Gtk.Label(label="●")
+        sh["dot"].get_style_context().add_class("status-dot")
+        pill.pack_start(sh["dot"], False, False, 0)
         sh["status"] = Gtk.Label(label="Waiting for the iPhone…")
         sh["status"].set_line_wrap(True)
-        sh["status"].get_style_context().add_class("settings-desc")
-        s2.pack_start(sh["status"], False, False, 0)
+        pill.pack_start(sh["status"], False, False, 0)
+        sh["pill"] = pill
+        s2.pack_start(pill, False, False, 0)
+
+        def pulse():
+            if self._sheet is not sh:
+                return False
+            ctx = pill.get_style_context()
+            if ctx.has_class("pending"):
+                sh["dot"].set_opacity(0.35 if sh["dot"].get_opacity() > 0.7 else 1.0)
+            else:
+                sh["dot"].set_opacity(1.0)
+            return True
+        GLib.timeout_add(600, pulse)
         sh["copy"] = self._button(
             "Copy link text", self._on_sheet_copy,
             tip="What the QR code holds, for a phone that can't scan it. "
@@ -667,15 +1092,22 @@ class SettingsWindow:
         sh["copy"].set_halign(Gtk.Align.CENTER)
         s2.pack_start(sh["copy"], False, False, 0)
         linked = vbox()
+        linked.pack_start(self._text(
+            "You can now run <b>Send to Clippy</b> and <b>Get from Clippy</b> in the "
+            "Shortcuts app. To make it faster, set up one or both of these. You can "
+            "also do it later in iOS sync settings."), False, False, 0)
         linked.pack_start(self._mini_card(
-            "Tap the back of the iPhone · works now",
-            "Settings → Accessibility → Touch → Back Tap: Double Tap = Send to "
-            "Clippy, Triple Tap = Get from Clippy."), False, False, 0)
+            "Back Tap",
+            "Tap the back of the iPhone twice to send, three times to get. "
+            "Takes a minute in the iPhone's Settings.",
+            self._button("Show the steps", lambda _b: self._sheet_go("sbt")),
+            tag="Optional"), False, False, 0)
         linked.pack_start(self._mini_card(
-            "Send every copy automatically · optional",
-            "Needs the free Clip app. You can also do this later in iOS sync "
-            "settings.",
-            self._button("Set up…", lambda _b: self._sheet_go("s3a"))), False, False, 0)
+            "Send every copy automatically",
+            "Everything you copy on the iPhone arrives here by itself. Needs the "
+            "free Clip app.",
+            self._button("Set up…", lambda _b: self._sheet_go("s3a")),
+            tag="Optional"), False, False, 0)
         sh["linkedbox"] = linked
         s2.pack_start(linked, False, False, 0)
         sh["back2"] = self._button("Back", lambda _b: self._sheet_go("s1"))
@@ -730,6 +1162,74 @@ class SettingsWindow:
                                    "primary-btn")))
         stack.add_named(s3a, "s3a")
 
+        # -- sbt: Back Tap, step by step
+        sbt = vbox()
+        sbt.pack_start(self._steps([
+            ("On the iPhone, open the Settings app:", ["Settings"]),
+            ("Go to <b>Back Tap</b>:", ["Accessibility", "Touch", "Back Tap"]),
+            ("Tap <b>Double Tap</b>. Scroll to the end of the list and choose "
+             "<b>Send to Clippy</b>, under <i>Shortcuts</i>.", None),
+            ("Go back. Tap <b>Triple Tap</b> and choose <b>Get from Clippy</b>.", None),
+            ("Try it: copy some text on the iPhone, then tap the back of the iPhone "
+             "twice. The text appears in Clippy.", None),
+        ]), False, False, 0)
+        note = self._text("No Back Tap on an iPad: add the two shortcuts to a widget "
+                          "or the Home Screen instead.")
+        note.get_style_context().add_class("settings-desc")
+        sbt.pack_start(note, False, False, 0)
+        sh["backbt"] = self._button("Back", lambda _b: self._sheet_go("s2"))
+        footer(sbt, left=(sh["backbt"],),
+               right=(self._button("Done", lambda _b: self._sheet_close(),
+                                   "primary-btn"),))
+        stack.add_named(sbt, "sbt")
+
+        # -- tether: the two Bluetooth automations, with pictures
+        tet = vbox()
+        tet.pack_start(self._text(
+            "On the hotspot, the iPhone has no Wi‑Fi, so automatic sending stops. "
+            "Two automations tell the iPhone when this computer is near, by "
+            "Bluetooth. You need automatic sending (shortcut 5) first."), False, False, 0)
+        tet.pack_start(self._steps([
+            ("Connect this computer to the iPhone by Bluetooth, once.",
+             ["Settings", "Bluetooth"]),
+            ("In the Shortcuts app, open <b>Automation</b>, tap <b>+</b> and choose "
+             "<b>Bluetooth</b>. Choose this computer and <b>Is Connected</b>. Turn off "
+             "<b>Confirm Before Run</b>. Name it <b>Laptop connected</b>.", None),
+            ("Add the three actions of the left picture: <b>Text</b> <tt>on</tt>, "
+             "<b>Set Name</b> <tt>clippy-near-laptop.txt</tt>, and <b>Save File</b> "
+             "to <i>Shortcuts</i>. In Save File, turn off <b>Ask Where to Save</b> "
+             "and turn on <b>Overwrite If File Exists</b>.", None),
+            ("Make a second automation the same way, with <b>Is Disconnected</b> and "
+             "the text <tt>off</tt>, as in the right picture.", None),
+            ("Test it: on this computer, turn Bluetooth off and on again.", None),
+        ]), False, False, 0)
+        shots = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        shots.set_halign(Gtk.Align.CENTER)
+        for fname in ("tether-connected.png", "tether-disconnected.png"):
+            img = self._guide_image(fname, 250)
+            if img is not None:
+                shots.pack_start(img, False, False, 0)
+        tet.pack_start(shots, False, False, 0)
+        tscroll = Gtk.ScrolledWindow()
+        tscroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        tscroll.set_propagate_natural_height(True)
+        h = max(300, min(520, self._screen_cap() - 200))
+        tscroll.set_min_content_height(h)
+        tscroll.set_max_content_height(h)
+        inner = vbox()
+        for child in tet.get_children():
+            tet.remove(child)
+            inner.pack_start(child, False, False, 0)
+        # A scrollbar in its own column, not drawn over the text, with a gap.
+        tscroll.set_overlay_scrolling(False)
+        tscroll.get_style_context().add_class("sheet-scroll")
+        inner.set_margin_end(14)
+        tscroll.add(inner)
+        tet.pack_start(tscroll, True, True, 0)
+        footer(tet, right=(self._button("Done", lambda _b: self._sheet_close(),
+                                        "primary-btn"),))
+        stack.add_named(tet, "tether")
+
         # -- s3b: shortcut 5
         s3b = vbox()
         s3b.pack_start(self._text(
@@ -751,11 +1251,14 @@ class SettingsWindow:
         win.connect("delete-event", lambda *_: (self._sheet_cancel(), True)[1])
         win.connect("key-press-event", lambda _w, e: (
             self._sheet_cancel() or True) if e.keyval == Gdk.KEY_Escape else False)
-        win.show_all()
+        body.show_all()  # realise the pages, window still hidden
         if phone is not None:
             self._sheet_show_code()
         self._sheet_go(step)
         self._refresh_iphones()
+        win.show()
+        GLib.idle_add(lambda: stack.set_transition_type(
+            Gtk.StackTransitionType.CROSSFADE) and False)
 
     def _sheet_go(self, step):
         sh = self._sheet
@@ -765,7 +1268,9 @@ class SettingsWindow:
         n = {"s1": 1, "s2": 2}.get(step, 3)
         titles = {"s1": "Add an iPhone", "s2": "Link it",
                   "s3a": "Send every copy automatically",
-                  "s3b": "Send every copy automatically"}
+                  "s3b": "Send every copy automatically",
+                  "sbt": "Set up Back Tap",
+                  "tether": "When this computer uses the iPhone's hotspot"}
         title = titles[step]
         if sh["existing"] and step == "s2":
             title = f"Link {sh['name']} again"
@@ -775,13 +1280,22 @@ class SettingsWindow:
         else:
             sh["dots"].set_text(" ".join("●" if i == n else "○" for i in (1, 2, 3)))
         sh["back3a"].set_visible(not sh["direct"])
+        sh["backbt"].set_visible(not sh["direct"])
         self._sheet_state()
+
+    def _sheet_pill(self, state, text):
+        """The link status: pending (amber, pulsing), linked (green), problem (red)."""
+        sh = self._sheet
+        ctx = sh["pill"].get_style_context()
+        for c in ("pending", "linked", "problem"):
+            (ctx.add_class if c == state else ctx.remove_class)(c)
+        sh["status"].set_text(text)
 
     def _sheet_state(self):
         """Cancel until the iPhone is linked; then the result and Done."""
         sh = self._sheet
         linked = sh["linked"]
-        for w in (sh["qr"], sh["copy"], sh["s2text"]):
+        for w in (sh["qr"], sh["anim"], sh["copy"], sh["s2text"], sh["s2hint"]):
             w.set_visible(not linked)
         sh["linkedbox"].set_visible(linked)
         sh["back2"].set_visible(not linked and not sh["existing"])
@@ -815,7 +1329,8 @@ class SettingsWindow:
             sh["link"] = bridge.link_text(sh["pid"])
         except Exception:
             sh["link"] = ""
-        pix = _qr_pixbuf(sh["link"]) if sh["link"] else None
+        from . import iphone as _iphone
+        pix = _qr_pixbuf(_iphone.link_url(sh["link"]), scale=4) if sh["link"] else None
         if pix is not None:
             sh["qr"].set_from_pixbuf(pix)
         else:
@@ -860,7 +1375,14 @@ class SettingsWindow:
                       "Click Add iPhone or iPad… to link one. It takes a few minutes, once.")
         for p in phones:
             self._add(self._iphone_box, self._iphone_row(p))
+        self._add(self._iphone_box, self._add_device_row())
         self._iphone_box.show_all()
+        linked = any(p.get("linked") for p in phones)
+        self._auto_section.set_no_show_all(not linked)
+        if linked:
+            self._auto_section.show_all()
+        else:
+            self._auto_section.hide()
         sh = self._sheet
         if sh is not None and sh["pid"]:
             me = next((p for p in phones if p["id"] == sh["pid"]), None)
@@ -869,14 +1391,11 @@ class SettingsWindow:
                 return
             if me.get("linked") and not sh["linked"]:
                 sh["linked"] = True
-                sh["status"].set_markup(
-                    f"<span foreground='{self._DOT_ONLINE}'>●</span>  "
-                    f"<span foreground='{self._DOT_ONLINE}'><b>"
-                    f"{GLib.markup_escape_text(me['name'])} is linked ✓</b></span>")
+                self._sheet_pill("linked", f"{me['name']} is linked ✓")
                 sh["title"].set_text("Linked")
                 self._sheet_state()
             elif not sh["linked"] and me.get("last_problem"):
-                sh["status"].set_text(f"Problem: {me['last_problem']}")
+                self._sheet_pill("problem", f"Problem: {me['last_problem']}")
         if phones:
             state = (f"Listening on {st['host']} ({st['ip']}), port {st['port']}."
                      if st.get("running") else
@@ -953,13 +1472,30 @@ class SettingsWindow:
         engine = getattr(self._controller, "sync", None)
         if engine is None:
             return
-        code = engine.enter_pairing()
-        extra = ""
-        if getattr(self, "_fw_block", None):
-            extra = "\nAllow the firewall above first, or pairing will fail."
-        self._sync_status_lbl.set_markup(
-            f"Pairing code: <b>{code}</b> — enter it on the other device "
-            f"within 2 minutes.{GLib.markup_escape_text(extra)}")
+        import time
+        code = str(engine.enter_pairing())
+        self._code_until = time.time() + 120
+        self._code_lbl.set_text(" ".join(code[i:i + 3] for i in range(0, len(code), 3)))
+        self._code_box.set_no_show_all(False)
+        self._code_box.show_all()
+        self._sync_status_lbl.set_text(
+            "Allow the firewall above first, or pairing will fail."
+            if getattr(self, "_fw_block", None) else "")
+        self._code_tick()
+        if getattr(self, "_code_timer", None) is None:
+            self._code_timer = GLib.timeout_add_seconds(1, self._code_tick)
+
+    def _code_tick(self):
+        import time
+        left = int(getattr(self, "_code_until", 0) - time.time())
+        if left <= 0:
+            self._code_box.hide()
+            self._code_box.set_no_show_all(True)
+            self._code_timer = None
+            return False
+        self._code_hint.set_text(
+            f"Type this code on the other device. It works for {left // 60}:{left % 60:02d} more.")
+        return True
 
     def _on_pair_clicked(self, _btn):
         engine = getattr(self._controller, "sync", None)
@@ -1035,10 +1571,21 @@ class SettingsWindow:
             tip = "Not reachable"
         dot.set_tooltip_text(tip)
         row.pack_start(dot, False, False, 0)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         name = Gtk.Label(label=peer["name"])
         name.set_xalign(0.0)
         name.get_style_context().add_class("settings-label")
-        row.pack_start(name, True, True, 0)
+        text.pack_start(name, False, False, 0)
+        if online:
+            seen_txt = "Connected now"
+        elif seen:
+            seen_txt = f"Last seen {_ago(seen)}"
+        else:
+            seen_txt = "Not seen since Clippy started"
+        sub = Gtk.Label(label=seen_txt, xalign=0.0)
+        sub.get_style_context().add_class("settings-desc")
+        text.pack_start(sub, False, False, 0)
+        row.pack_start(text, True, True, 0)
         unpair = Gtk.Button(label="Unpair")
         unpair.get_style_context().add_class("normal-btn")
         unpair.get_style_context().add_class("danger")
@@ -1111,15 +1658,10 @@ class SettingsWindow:
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         side.get_style_context().add_class("sidebar-pane")
         side.set_size_request(200, -1)
-        brand = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        brand.get_style_context().add_class("sidebar-brand")
-        pix = _app_icon(24)
-        if pix is not None:
-            brand.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
-        brand.pack_start(Gtk.Label(label="Clippy"), False, False, 0)
-        side.pack_start(brand, False, False, 0)
+        # No logo here: the title bar already shows Clippy's icon and name.
         self._nav = Gtk.ListBox()
         self._nav.get_style_context().add_class("sidebar")
+        self._nav.set_margin_top(12)
         self._nav.set_selection_mode(Gtk.SelectionMode.BROWSE)
         side.pack_start(self._nav, True, True, 0)
         outer.pack_start(side, False, False, 0)
@@ -1134,7 +1676,7 @@ class SettingsWindow:
         # ---- General --------------------------------------------------
         gen = self._page("general", "General", "emblem-system-symbolic")
         look = self._card(gen, "Appearance")
-        self._theme = Gtk.ComboBoxText()
+        self._theme = Dropdown()
         for tid, tlabel in (("system", "Follow system"), ("dark", "Dark"), ("light", "Light")):
             self._theme.append(tid, tlabel)
         self._theme.set_active_id(prefs["theme_mode"])
@@ -1153,7 +1695,7 @@ class SettingsWindow:
         snd = self._card(gen, "Sound")
         self._switch_row(snd, "Sound on copy", "Play a short sound whenever you copy.",
                          bool(prefs["sound_on_copy"]), self._on_sound)
-        self._sound_choice = Gtk.ComboBoxText()
+        self._sound_choice = Dropdown()
         valid_ids = set()
         for sid, slabel in sound.SOUND_CHOICES:
             self._sound_choice.append(sid, slabel)
@@ -1185,7 +1727,7 @@ class SettingsWindow:
         # ---- History --------------------------------------------------
         hist = self._page("history", "History", "document-open-recent-symbolic")
         keep = self._card(hist, "Keep")
-        self._retention = Gtk.ComboBoxText()
+        self._retention = Dropdown()
         for key, label, _secs in config.RETENTION_OPTIONS:
             self._retention.append(key, label)
         self._retention.set_active_id(prefs["retention"])

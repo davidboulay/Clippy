@@ -33,13 +33,9 @@ Shortcuts app talks to Clippy on your local network. Tap the back of the iPhone
 to send or get a clip, or let every copy go across by itself. See
 [iOS sync](#ios-sync-iphone-and-ipad).
 
-<img src="docs/screenshot-panel.png" alt="Clippy on Linux: the panel along the bottom of the screen, with tabs, a search field, type filters and tiles for text, images and a PDF">
+<img src="docs/screenshot-panel.jpg" alt="Clippy on Linux: the panel along the bottom of a desktop, with tabs, a search field, type filters and tiles for text, images and a PDF">
 
 <sub>**Linux** — the panel, in your desktop's own theme colours (COSMIC, Hyprland/Omarchy, KDE Plasma). Tabs, search, type filters, and the keyboard hints along the bottom.</sub>
-
-<img src="docs/screenshot-macos.png" alt="Clippy on macOS: the same tile strip over the desktop, showing clips synced from the Linux machine">
-
-<sub>**macOS** — the same panel, showing clips that synced over from the Linux machine above.</sub>
 
 ## Features
 
@@ -359,8 +355,8 @@ through a cloud.
 1. In Clippy: **Settings → iOS sync → Add iPhone or iPad…**
 2. On the iPhone, scan the four codes with the Camera and tap **Add Shortcut**
    for each one. Keep their names.
-3. Run **Clippy Link** on the iPhone and scan the code that Clippy shows.
-   The device turns green in the list.
+3. Scan the link code that Clippy shows next with the iPhone's **Camera** and
+   tap **Open in Shortcuts**. The device turns green in the list.
 
 <img src="docs/screenshot-add-ios.png" width="480" alt="The Add iPhone or iPad window: a name field and four QR codes, one per shortcut">
 
