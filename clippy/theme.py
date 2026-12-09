@@ -425,6 +425,12 @@ popover.dropdown-popover {{
 .status-pill.problem {{ background-color: rgba(255, 69, 58, 0.14); border-color: rgba(255, 69, 58, 0.6); }}
 .status-pill.problem label {{ color: #ff453a; }}
 
+.row-icon {{
+    background-color: {c['accent_soft']}; border-radius: 9px;
+    min-width: 34px; min-height: 34px;
+}}
+.row-icon image {{ color: {c['accent']}; }}
+
 /* Numbered steps (Back Tap) */
 .step-num {{
     background-color: {c['accent']}; color: {c['on_accent']}; border-radius: 14px;

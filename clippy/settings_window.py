@@ -102,6 +102,33 @@ def _qr_pixbuf(text: str, scale: int = 5):
         return None
 
 
+def _accent_icon(name, size, widget=None):
+    """One of Clippy's line icons (icons/symbolic/<name>.svg) in the theme's
+    accent colour. Loaded directly, not through the icon theme: GTK's
+    symbolic recolouring fills every shape, which turns outlines into blobs."""
+    from gi.repository import GdkPixbuf
+    from . import theme as _theme
+    try:
+        accent = _theme._palette(_theme.resolve_dark())["accent"]
+        if not str(accent).startswith("#"):
+            nums = [int(float(x)) for x in str(accent).split("(")[1].split(")")[0].split(",")[:3]]
+            accent = "#%02x%02x%02x" % tuple(nums)
+        svg = (config.PACKAGE_ROOT / "icons" / "symbolic" / f"{name}.svg").read_text()
+        svg = svg.replace("#bebebe", accent)
+        scale = widget.get_scale_factor() if widget is not None else 1
+        loader = GdkPixbuf.PixbufLoader.new_with_type("svg")
+        loader.set_size(size * scale, size * scale)
+        loader.write(svg.encode())
+        loader.close()
+        pix = loader.get_pixbuf()
+        if scale > 1:
+            surf = Gdk.cairo_surface_create_from_pixbuf(pix, scale, None)
+            return Gtk.Image.new_from_surface(surf)
+        return Gtk.Image.new_from_pixbuf(pix)
+    except Exception:
+        return Gtk.Image()
+
+
 class ScanAnimation(Gtk.DrawingArea):
     """A phone that scans a QR code, on a loop: it lifts, the viewfinder
     finds the code, a scan line sweeps it, and the "Open in Shortcuts" banner
@@ -520,9 +547,17 @@ class SettingsWindow:
         card.pack_start(widget, False, False, 0)
         return widget
 
-    def _row(self, card, label, desc=None, control=None):
-        """A card row; returns its description label (to update it later)."""
+    def _row(self, card, label, desc=None, control=None, icon=None):
+        """A card row; returns its description label (to update it later).
+        ``icon`` names a symbolic icon shown in an accent tile on the left."""
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        if icon:
+            tile = Gtk.Box()
+            tile.get_style_context().add_class("row-icon")
+            tile.set_valign(Gtk.Align.CENTER)
+            img = _accent_icon(icon, 20, self.window)
+            tile.pack_start(img, True, True, 0)
+            row.pack_start(tile, False, False, 0)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         text.set_valign(Gtk.Align.CENTER)
         name = Gtk.Label(label=label)
@@ -735,20 +770,30 @@ class SettingsWindow:
         auto.get_style_context().add_class("card")
         auto.get_style_context().add_class("card-optional")
         opt.pack_start(auto, False, False, 0)
+        # The three buttons share one width, so the column lines up.
+        same = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+
+        def sized(btn):
+            same.add_widget(btn)
+            return btn
         self._row(auto, "Back Tap",
                   "Tap the back of the iPhone twice to send, three times to get.",
-                  self._button("Show the steps",
-                               lambda _b: self._open_sheet("sbt", direct=True)))
+                  sized(self._button("Show the steps",
+                                     lambda _b: self._open_sheet("sbt", direct=True))),
+                  icon="clippy-backtap-symbolic")
         self._row(auto, "Send every copy automatically",
                   "Whatever you copy on the iPhone arrives here, on any Wi‑Fi this "
                   "computer is on. Needs the free Clip app and shortcut 5.",
-                  self._button("Set up…", lambda _b: self._open_sheet("s3a", direct=True)))
+                  sized(self._button("Set up…",
+                                     lambda _b: self._open_sheet("s3a", direct=True))),
+                  icon="clippy-autosend-symbolic")
         self._row(auto, "Also when this computer uses your iPhone's hotspot",
                   "Copies are sent automatically even when the iPhone isn't on "
                   "Wi‑Fi. Needs two iPhone automations that detect this computer "
                   "by Bluetooth. Build them once with the tutorial.",
-                  self._button("Show the steps",
-                               lambda _b: self._open_sheet("tether", direct=True)))
+                  sized(self._button("Show the steps",
+                                     lambda _b: self._open_sheet("tether", direct=True))),
+                  icon="clippy-hotspot-symbolic")
         self._sheet = None
         self._refresh_iphones()
 
