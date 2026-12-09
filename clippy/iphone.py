@@ -60,6 +60,21 @@ from urllib.parse import unquote
 from . import config, settings, storage
 
 API = "/iphone/v1"
+
+# The shortcuts the iPhone installs, as iCloud links (Settings → iPhone shows
+# each as a QR code to scan). Order = install order. They read and write files
+# at the top of iCloud Drive/Shortcuts (clippy-link.json, clippy-near-laptop.txt)
+# because Save File doesn't create a missing folder. The tethering automations
+# (Laptop connected / disconnected) are a tutorial, not a link: their Bluetooth
+# trigger names one computer. Build steps: docs/iphone-shortcut.md.
+SHORTCUTS = (
+    ("Clippy Sign", "https://www.icloud.com/shortcuts/1af75bc68f714776a6ea4179c26bdef0"),
+    ("Clippy Link", "https://www.icloud.com/shortcuts/3e34bd279f304e59ba279e976d8786a3"),
+    ("Send to Clippy", "https://www.icloud.com/shortcuts/a03aa44c43fb4393b7a167d69aa42861"),
+    ("Get from Clippy", "https://www.icloud.com/shortcuts/2e5b79548ea84fbfac0d9c4943f5b3e8"),
+    ("Automatic send with the Clip app",
+     "https://www.icloud.com/shortcuts/PENDING"),
+)
 CLOCK_WINDOW = 90          # seconds of clock difference accepted
 _REPLAY_KEEP = 2 * CLOCK_WINDOW + 10
 _GIVEN_TTL = 600           # seconds a clip handed to the phone counts as an echo

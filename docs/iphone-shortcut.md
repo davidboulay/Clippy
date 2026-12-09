@@ -1,9 +1,10 @@
 # The Clippy shortcuts: build steps
 
-Status: built and tested on a real iPhone (French iOS), 2026-12-09: link,
-text and photos work. Build these once on an iPhone, test them, then
-share them as iCloud links (that becomes step 1 in *Settings → iPhone*). Until
-then, this page is step 1.
+Status: tested on a real iPhone (French iOS), 2026-12-09. **Most people
+don't build these**: Settings → iPhone shows a QR code for each shared
+shortcut (iCloud links, in `clippy/iphone.py`). This page is how they are
+built, to change or rebuild them, plus the tethering tutorial (section 5),
+which is not shared.
 
 Four shortcuts. **Each numbered section below (1–4) is a separate shortcut:**
 in the Shortcuts app, tap **+**, give it the section's name, and add that
@@ -43,7 +44,7 @@ Output: a dictionary with `base` (e.g. `http://clippy-6fb970.local:47824`) and
 In the shortcut's details (ⓘ): turn **Show in Share Sheet** off. It needs
 no input type beyond Text.
 
-1. **Get File from Folder**: Folder = *Shortcuts*, Path = `Clippy/link.json`,
+1. **Get File from Folder**: Folder = *Shortcuts*, Path = `clippy-link.json`,
    *Error If Not Found* on.
 2. **Get Dictionary from Input**: input = the file. Rename result → `Link`.
 3. **Get Dictionary Value**: *Value* for key `base` in `[Link]` → rename `Base`.
@@ -69,12 +70,11 @@ no input type beyond Text.
 2. **Get Text from Input**: input = `[QR/Barcode]`. Required: without it the
    next step saves the *picture* of the code (a PNG named link.json; seen on the
    first build) and every value read from it is empty.
-3. **Set Name**: Name of `[Text]` (from step 2, not the scan) to `link.json`.
+3. **Set Name**: Name of `[Text]` (from step 2, not the scan) to `clippy-link.json`.
 4. **Save File**: `[Renamed Item]`, *Ask Where to Save* off, Destination
-   *Shortcuts*, Subpath `Clippy/`, *Overwrite If File Exists* on. (If iOS
-   says the folder doesn't exist: Files → iCloud Drive → Shortcuts → New Folder
-   `Clippy`. Without *Overwrite*, iOS saves `link 2.json` and the helper keeps
-   reading the old file.)
+   *Shortcuts*, Subpath **empty**, *Overwrite If File Exists* on. Without
+   *Overwrite*, iOS saves `clippy-link 2.json` and the helper keeps reading the
+   old file.
 5. **Run Shortcut**: *Clippy Sign*, input = **Text** `GET/iphone/v1/hello`
    (add a Text action with that, before this one, and pass it as input).
 6. **Get Dictionary Value**: key `base` in `[Shortcut Result]` → `Base`.
@@ -184,8 +184,8 @@ On recent iOS an automation is a shortcut whose first block is the trigger;
 turn **Confirm Before Run** off (the old "Run Immediately").
 
 1. **Laptop connected**: trigger *Bluetooth: When <computer> is Connected*.
-   Actions: **Text** `on` → **Set Name** `near-laptop.txt` → **Save File**
-   (*Shortcuts*, subpath `Clippy/`, *Overwrite* on).
+   Actions: **Text** `on` → **Set Name** `clippy-near-laptop.txt` → **Save File**
+   (*Shortcuts*, subpath empty, *Overwrite* on).
 2. **Laptop disconnected**: the same with *Disconnected* and the text `off`
    (writing "off" avoids the confirmation iOS asks before deleting a file).
 3. In the Clip shortcut, the check becomes:
@@ -195,7 +195,7 @@ turn **Confirm Before Run** off (the old "Run Immediately").
    If Network Name has any value
        Run Shortcut: Send to Clippy
    Otherwise
-       Get File from Folder: Shortcuts, Clippy/near-laptop.txt  (Error If Not Found: off)
+       Get File from Folder: Shortcuts, clippy-near-laptop.txt  (Error If Not Found: off)
        Get Text from Input: File
        If Text is "on"
            Run Shortcut: Send to Clippy
@@ -220,12 +220,12 @@ in *Settings → iPhone* (the iPhone's row) and in `clippy iphone list`.
 
 | The phone says | Meaning | Fix |
 |---|---|---|
-| *link.json doesn't exist* | Clippy Link hasn't saved the file yet | Run Clippy Link; check Files → iCloud Drive → Shortcuts → Clippy |
+| *clippy-link.json doesn't exist* | Clippy Link hasn't saved the file yet | Run Clippy Link; check Files → iCloud Drive → Shortcuts |
 | *wrong key for <computer>* | `[Key]`, `[Time]`, `[Nonce]` or the method/path text differ from what Clippy expects | Check step 8 of Clippy Sign: no spaces; Shortcut Input is exactly e.g. `POST/iphone/v1/clip` |
 | *this shortcut isn't linked* | the header is missing or malformed | Check the header name `X-Clippy-Auth` and the dots in step 10 |
 | *this iPhone was removed* | it was removed in Settings | Add it again, run Clippy Link |
 | *only devices on your local network* | the phone isn't on the LAN | Join the Wi-Fi or hotspot |
-| *couldn't convert from RTF to URL* | a URL part was pasted with its formatting, or `base` is empty | type the URL part by hand; check `link.json` is ~300 bytes of text, not a PNG (Clippy Link step 2) |
+| *couldn't convert from RTF to URL* | a URL part was pasted with its formatting, or `base` is empty | type the URL part by hand; check `clippy-link.json` is ~300 bytes of text, not a PNG (Clippy Link step 2) |
 | `auth` has two dots side by side (`id..nonce`) | the time is empty because `base` is empty | Clippy Sign step 3: retype the key `base` (lowercase, no space); its input is `[Link]` |
 | copied text arrives as a picture of a page | Send to Clippy asks for images first | Branch on **Get Type** (section 3) |
 | a picture of the word "Image" arrives | *Get Images* takes `[Type]`, not `[Clipboard]` | Set its input to `[Clipboard]` by hand |
@@ -257,3 +257,10 @@ in *Settings → iPhone* (the iPhone's row) and in `clippy iphone list`.
 - Shortcuts can't tell "sharing my connection" from "on mobile data": the
   hotspot state isn't readable and the phone's address doesn't change. A
   Bluetooth trigger on the computer stands in for it.
+- **Save File** doesn't create a missing folder, so a `Clippy/` subfolder would
+  have to be made by hand on every iPhone. The files sit at the top of the
+  Shortcuts folder instead, which always exists: `clippy-link.json`,
+  `clippy-near-laptop.txt`.
+- A folder picked in *Get File from Folder* is stored as a reference to *your*
+  iCloud folder (with an account ID) and breaks on other phones. Leave the
+  folder field as the action created it (the Shortcuts folder) and type a path.

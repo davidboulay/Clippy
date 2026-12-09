@@ -412,6 +412,8 @@ class SettingsWindow:
         self._iphone_setup = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self._iphone_setup.set_no_show_all(True)
         self._iphone_step1 = self._note(self._iphone_setup, "")
+        self._iphone_setup.pack_start(self._shortcut_codes(), False, False, 0)
+        self._iphone_step1b = self._note(self._iphone_setup, "")
         self._iphone_qr = Gtk.Image()
         self._iphone_qr.set_halign(Gtk.Align.CENTER)
         self._iphone_setup.pack_start(self._iphone_qr, False, False, 0)
@@ -437,6 +439,34 @@ class SettingsWindow:
         self._iphone_where = self._note(body, "")
         self._refresh_iphones()
 
+    def _shortcut_codes(self):
+        """One small QR code per shared shortcut, named under it. Setup happens
+        at the computer but the links must open on the iPhone, so they are
+        codes to scan with the Camera, not buttons."""
+        from . import iphone
+        grid = Gtk.FlowBox()
+        grid.set_selection_mode(Gtk.SelectionMode.NONE)
+        grid.set_homogeneous(True)
+        grid.set_min_children_per_line(3)
+        grid.set_max_children_per_line(5)
+        grid.set_column_spacing(8)
+        grid.set_row_spacing(8)
+        for i, (name, url) in enumerate(iphone.SHORTCUTS, 1):
+            cell = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            pix = _qr_pixbuf(url, scale=3)
+            if pix is not None:
+                cell.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
+            lbl = Gtk.Label()
+            lbl.set_markup(f"<b>{i}.</b> <a href=\"{GLib.markup_escape_text(url)}\">"
+                           f"{GLib.markup_escape_text(name)}</a>")
+            lbl.set_line_wrap(True)
+            lbl.set_justify(Gtk.Justification.CENTER)
+            lbl.set_max_width_chars(16)
+            lbl.set_tooltip_text(url)
+            cell.pack_start(lbl, False, False, 0)
+            grid.add(cell)
+        return grid
+
     def _on_iphone_add(self, _w):
         bridge = getattr(self._controller, "bridge", None)
         if bridge is None:
@@ -457,10 +487,15 @@ class SettingsWindow:
     def _iphone_show_setup(self, pid, name, link):
         self._iphone_linking = (pid, link)
         self._iphone_step1.set_markup(
-            f"<b>1.</b> On {GLib.markup_escape_text(name)}, install the Clippy "
-            f"shortcuts. <i>(Not published yet: build them with "
-            f"docs/iphone-shortcut.md for now.)</i>\n"
-            f"<b>2.</b> Run <b>Clippy Link</b> once and scan this code:")
+            f"<b>1.</b> On {GLib.markup_escape_text(name)}, scan each code with "
+            f"the Camera and tap <b>Add Shortcut</b>. Keep their names: they call "
+            f"each other by name.")
+        self._iphone_step1b.set_markup(
+            "<i>The last one sends automatically on every copy and needs the Clip "
+            "app (TestFlight); with Clip from AltStore, pick Clip again in its "
+            "trigger. Sending while the iPhone shares its connection: see "
+            "docs/iphone-shortcut.md.</i>\n"
+            "<b>2.</b> Run <b>Clippy Link</b> once and scan this code:")
         self._iphone_step2.set_text("Waiting for the iPhone…")
         # no_show_all keeps the panel hidden through the window's show_all();
         # lift it while the panel is up (show_all is a no-op on such a widget).
