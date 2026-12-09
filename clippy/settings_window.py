@@ -763,11 +763,19 @@ class SettingsWindow:
         # -- s2: the link code, then the result
         s2 = vbox()
         sh["s2text"] = self._text(
-            "<b>Run Clippy Link</b> on the iPhone and scan this code.")
+            "Scan this code with the iPhone's Camera, then tap <b>Open in Shortcuts</b>. "
+            "Scanning it in <b>Clippy Link</b> works too.")
         s2.pack_start(sh["s2text"], False, False, 0)
         sh["qr"] = Gtk.Image()
         sh["qr"].set_halign(Gtk.Align.CENTER)
         s2.pack_start(sh["qr"], False, False, 0)
+        hint = self._text("If the iPhone says it can't find Clippy Link, go back and "
+                          "install the shortcuts first.")
+        hint.get_style_context().add_class("settings-desc")
+        hint.set_justify(Gtk.Justification.CENTER)
+        hint.set_halign(Gtk.Align.CENTER)
+        s2.pack_start(hint, False, False, 0)
+        sh["s2hint"] = hint
         sh["status"] = Gtk.Label(label="Waiting for the iPhone…")
         sh["status"].set_line_wrap(True)
         sh["status"].get_style_context().add_class("settings-desc")
@@ -893,7 +901,7 @@ class SettingsWindow:
         """Cancel until the iPhone is linked; then the result and Done."""
         sh = self._sheet
         linked = sh["linked"]
-        for w in (sh["qr"], sh["copy"], sh["s2text"]):
+        for w in (sh["qr"], sh["copy"], sh["s2text"], sh["s2hint"]):
             w.set_visible(not linked)
         sh["linkedbox"].set_visible(linked)
         sh["back2"].set_visible(not linked and not sh["existing"])
@@ -927,7 +935,8 @@ class SettingsWindow:
             sh["link"] = bridge.link_text(sh["pid"])
         except Exception:
             sh["link"] = ""
-        pix = _qr_pixbuf(sh["link"]) if sh["link"] else None
+        from . import iphone as _iphone
+        pix = _qr_pixbuf(_iphone.link_url(sh["link"]), scale=4) if sh["link"] else None
         if pix is not None:
             sh["qr"].set_from_pixbuf(pix)
         else:

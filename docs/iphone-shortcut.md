@@ -10,7 +10,7 @@ which is not shared.
 these links on the iPhone, in this order:
 
 1. [Clippy Sign](https://www.icloud.com/shortcuts/1af75bc68f714776a6ea4179c26bdef0)
-2. [Clippy Link](https://www.icloud.com/shortcuts/3e34bd279f304e59ba279e976d8786a3)
+2. [Clippy Link](https://www.icloud.com/shortcuts/3f1679f92c804594b1b0b771822c2f5a)
 3. [Send to Clippy](https://www.icloud.com/shortcuts/a03aa44c43fb4393b7a167d69aa42861)
 4. [Get from Clippy](https://www.icloud.com/shortcuts/2e5b79548ea84fbfac0d9c4943f5b3e8)
 5. [Automatic send with the Clip app](https://www.icloud.com/shortcuts/3e02756907c547208967fb9997734920)
@@ -80,22 +80,36 @@ no input type beyond Text.
 
 ## 2. Clippy Link (run once)
 
-1. **Scan QR or Barcode**. Point it at the code in *Settings → iOS sync*.
-2. **Get Text from Input**: input = `[QR/Barcode]`. Required: without it the
-   next step saves the *picture* of the code (a PNG named link.json; seen on the
-   first build) and every value read from it is empty.
-3. **Set Name**: Name of `[Text]` (from step 2, not the scan) to `clippy-link.json`.
-4. **Save File**: `[Renamed Item]`, *Ask Where to Save* off, Destination
+The code in *Settings → iOS sync* holds a `shortcuts://run-shortcut?name=Clippy%20Link&input=text&text=…`
+address. Scanned with the iPhone's **Camera**, it opens Shortcuts and runs
+Clippy Link with the link details as input. Scanned from inside Clippy Link, the
+shortcut gets the same address. So the first steps accept both:
+
+1. **If** `[Shortcut Input]` *has any value*
+   - **Text**: `[Shortcut Input]`
+   **Otherwise**
+   - **Scan QR or Barcode**
+   **End If**
+2. **Get Text from Input**: input = `[If Result]`. Required: without it the
+   next steps save the *picture* of the code (a PNG; seen on the first build)
+   and every value read from it is empty.
+3. **Replace Text**: find `^.*?[?&]text=`, replace with nothing, in `[Text]`
+   (from step 2, not the Text inside the If). *Regular Expression* on.
+   It removes the address and keeps the link details. Plain link details
+   (an older code) pass through unchanged.
+4. **URL Encode**, set to **Decode**: `[Updated Text]`.
+5. **Set Name**: Name of `[URL Encoded Text]` to `clippy-link.json`.
+6. **Save File**: `[Renamed Item]`, *Ask Where to Save* off, Destination
    *Shortcuts*, Subpath **empty**, *Overwrite If File Exists* on. Without
    *Overwrite*, iOS saves `clippy-link 2.json` and the helper keeps reading the
    old file.
-5. **Run Shortcut**: *Clippy Sign*, input = **Text** `GET/iphone/v1/hello`
+7. **Run Shortcut**: *Clippy Sign*, input = **Text** `GET/iphone/v1/hello`
    (add a Text action with that, before this one, and pass it as input).
-6. **Get Dictionary Value**: key `base` in `[Shortcut Result]` → `Base`.
-7. **Get Dictionary Value**: key `auth` in `[Shortcut Result]` → `Auth`.
-8. **Get Contents of URL**: URL `[Base]/iphone/v1/hello`, Method GET,
+8. **Get Dictionary Value**: key `base` in `[Shortcut Result]` → `Base`.
+9. **Get Dictionary Value**: key `auth` in `[Shortcut Result]` → `Auth`.
+10. **Get Contents of URL**: URL `[Base]/iphone/v1/hello`, Method GET,
    Headers: `X-Clippy-Auth` = `[Auth]`.
-9. **Show Result**: `[Contents of URL]`. Expect: *Linked to <computer> ✓*. The
+11. **Show Result**: `[Contents of URL]`. Expect: *Linked to <computer> ✓*. The
    computer's Settings tab turns green at the same moment.
 
 ## 3. Send to Clippy
@@ -237,6 +251,7 @@ in *Settings → iOS sync* (the iPhone's row) and in `clippy iphone list`.
 
 | The phone says | Meaning | Fix |
 |---|---|---|
+| *Shortcuts can't find Clippy Link* (after scanning with the Camera) | the shortcuts aren't installed yet, or Clippy Link was renamed | install the shortcuts (step 1 of Add iPhone or iPad…) and keep their names |
 | *clippy-link.json doesn't exist* | Clippy Link hasn't saved the file yet | Run Clippy Link; check Files → iCloud Drive → Shortcuts |
 | *wrong key for <computer>* | `[Key]`, `[Time]`, `[Nonce]` or the method/path text differ from what Clippy expects | Check step 8 of Clippy Sign: no spaces; Shortcut Input is exactly e.g. `POST/iphone/v1/clip` |
 | *this shortcut isn't linked* | the header is missing or malformed | Check the header name `X-Clippy-Auth` and the dots in step 10 |

@@ -89,6 +89,16 @@ pid = rec["id"]
 import json  # noqa: E402
 link = json.loads(rec["link"])
 key = link["key"]
+# The QR code holds a shortcuts:// address; Clippy Link's Replace Text
+# (regex ^.*?[?&]text=) and URL Decode must give the link back, and must
+# leave plain link text (scanned from an older code) unchanged.
+import re as _re  # noqa: E402
+from urllib.parse import unquote as _unq  # noqa: E402
+from clippy.iphone import link_url  # noqa: E402
+_u = link_url(rec["link"])
+check(_u.startswith("shortcuts://run-shortcut?name=Clippy%20Link&input=text&text="), "link url scheme")
+check(_unq(_re.sub(r"^.*?[?&]text=", "", _u)) == rec["link"], "link url round-trips through the shortcut's steps")
+check(_unq(_re.sub(r"^.*?[?&]text=", "", rec["link"])) == rec["link"], "plain link text passes through unchanged")
 check(link["host"] == B.host() and link["host"].startswith("clippy-")
       and len(link["host"]) == len("clippy-123456.local"), f"link host {link['host']}")
 check(link["base"] == f"http://{B.host()}:{PORT}" and link["port"] == str(PORT),

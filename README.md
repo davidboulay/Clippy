@@ -359,8 +359,8 @@ through a cloud.
 1. In Clippy: **Settings → iOS sync → Add iPhone or iPad…**
 2. On the iPhone, scan the four codes with the Camera and tap **Add Shortcut**
    for each one. Keep their names.
-3. Run **Clippy Link** on the iPhone and scan the code that Clippy shows.
-   The device turns green in the list.
+3. Scan the link code that Clippy shows next with the iPhone's **Camera** and
+   tap **Open in Shortcuts**. The device turns green in the list.
 
 <img src="docs/screenshot-add-ios.png" width="480" alt="The Add iPhone or iPad window: a name field and four QR codes, one per shortcut">
 
