@@ -5,14 +5,14 @@
 <h1>Clippy</h1>
 
 **Clipboard history for Linux and macOS** — everything you've copied, one shortcut away,<br>
-with end-to-end-encrypted sync between your machines.
+with end-to-end-encrypted sync between your computers, and sync to your iPhone or iPad.
 
 [![Release](https://img.shields.io/github/v/release/davidboulay/Clippy?style=flat-square&color=E34FE1&labelColor=1c1c1e)](https://github.com/davidboulay/Clippy/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/davidboulay/Clippy/ci.yml?branch=main&style=flat-square&label=tests&labelColor=1c1c1e)](https://github.com/davidboulay/Clippy/actions/workflows/ci.yml)
-[![Platforms](https://img.shields.io/badge/Linux%20%C2%B7%20macOS-FC6F8C?style=flat-square&labelColor=1c1c1e&label=runs%20on)](#get-clippy)
+[![Platforms](https://img.shields.io/badge/Linux%20%C2%B7%20macOS%20%C2%B7%20iOS%20sync-FC6F8C?style=flat-square&labelColor=1c1c1e&label=runs%20on)](#get-clippy)
 [![License](https://img.shields.io/github/license/davidboulay/Clippy?style=flat-square&color=6b7280&labelColor=1c1c1e)](LICENSE)
 
-[**Install**](#get-clippy) · [Features](#features) · [Shortcuts](#using-the-panel) · [Device sync](#cross-device-clipboard-sync) · [Troubleshooting](#when-a-clip-wont-paste) · [Security](SECURITY.md) · [Project page](https://davidboulay.com/apps/clippy/)
+[**Install**](#get-clippy) · [Features](#features) · [Shortcuts](#using-the-panel) · [Device sync](#cross-device-clipboard-sync) · [iOS sync](#ios-sync-iphone-and-ipad) · [Troubleshooting](#when-a-clip-wont-paste) · [Security](SECURITY.md) · [Project page](https://davidboulay.com/apps/clippy/)
 
 </div>
 
@@ -27,9 +27,15 @@ the dock. And because the same history engine runs on both platforms, an
 **end-to-end-encrypted LAN sync** keeps your clipboard with you as you move
 between machines — including between Linux and macOS.
 
-<img src="docs/screenshot-cosmic.jpg" alt="Clippy on Linux: the tile strip across the bottom of a COSMIC desktop, showing text, image, video and file clips with type badges, tab bar and shortcut hints">
+**Linux ↔ iPhone and iPad, too.** Copy on the iPhone, paste on your Linux
+desktop, and the other way round. No App Store app and no cloud: Apple's own
+Shortcuts app talks to Clippy on your local network. Tap the back of the iPhone
+to send or get a clip, or let every copy go across by itself. See
+[iOS sync](#ios-sync-iphone-and-ipad).
 
-<sub>**Linux** — Wayland, here on COSMIC. Custom tabs, type badges, and the shortcut bar along the bottom. The panel looks the same on Hyprland/Omarchy, in that desktop's own theme colours.</sub>
+<img src="docs/screenshot-panel.png" alt="Clippy on Linux: the panel along the bottom of the screen, with tabs, a search field, type filters and tiles for text, images and a PDF">
+
+<sub>**Linux** — the panel, in your desktop's own theme colours (COSMIC, Hyprland/Omarchy, KDE Plasma). Tabs, search, type filters, and the keyboard hints along the bottom.</sub>
 
 <img src="docs/screenshot-macos.png" alt="Clippy on macOS: the same tile strip over the desktop, showing clips synced from the Linux machine">
 
@@ -47,8 +53,8 @@ The same panel and history engine run on both platforms:
   **keyboard navigation** and quick-select.
 - **Tabs** — *Recent*, *★ Pinned*, and your own **colored, named custom tabs**;
   pin a clip and choose which tab it lands in.
-- **Type filter** — show only one kind at a time (text / image / video / audio /
-  PDF / spreadsheet / archive / other), with per-type colored badges.
+- **Type filter** — one click to show only text, images, or files, with
+  per-type colored badges (Linux; macOS filters each type separately).
 - **Plain vs. rich paste** — strip formatting, or keep it when the source had it.
   Right-click a tile to copy as plain text.
 - **Keeps the clipboard** (Linux) — closing the app you copied from no longer
@@ -62,6 +68,10 @@ The same panel and history engine run on both platforms:
 - **Follows the OS light/dark theme** automatically.
 - **Encrypted LAN sync** (opt-in) — share the clipboard across paired devices:
   text, images, and **any file**, with previews and a size cap you control.
+- **iOS sync** (Linux, opt-in) — send text and images between your iPhone or
+  iPad and Clippy with iOS Shortcuts: by Back Tap, or every copy automatically.
+- **Settings in one window** — General, History, Desktop sync, iOS sync and
+  About pages, with fixes (like a firewall that blocks sync) offered as a button.
 - **Local-only storage** — SQLite + files under your data dir; nothing leaves
   your machine unless you pair devices for sync.
 - **Diagnosable** — `clippy types` shows what the clipboard is actually offering
@@ -78,6 +88,10 @@ Each platform integrates natively:
 - **macOS:** a menubar paperclip, **QuickLook** thumbnails, and the **icon of the
   app each clip came from** on every tile (a Wayland security boundary makes that
   last one macOS-only — see [Limitations](#limitations)).
+
+<img src="docs/screenshot-settings.png" width="660" alt="Clippy settings on Linux: a sidebar with General, History, Desktop sync, iOS sync and About, and grouped settings on the right">
+
+<sub>**Settings** on Linux — one window, a page per topic.</sub>
 
 ## Get Clippy
 
@@ -298,7 +312,7 @@ Continuity already does it. Clippy's sync is for everyone else.
 
 ### Enable & pair
 
-1. Turn on sync: **Linux** — *Settings → Sync*, then restart Clippy; **macOS** —
+1. Turn on sync: **Linux** — *Settings → Desktop sync*, then restart Clippy; **macOS** —
    *Settings → Device sync*.
 2. On one device: **Show pairing code** (Linux CLI: `clippy pair`).
 3. On the other: **Enter code** (Linux CLI: `clippy pair <code>`, or
@@ -313,7 +327,7 @@ every clip it copies. Outbound is what default policies allow, so a Linux box
 with `ufw` on (Omarchy and Ubuntu ship it enabled) still delivers its own copies
 and still shows every peer green — the liveness check is outbound too — while
 everything the peer copies is dropped at the door. Clippy now says so itself:
-`clippy status`, the Sync settings tab, the pairing code screen (pairing is
+`clippy status`, the Desktop sync settings page, the pairing code screen (pairing is
 inbound on the code-showing device, so a firewall there blocks pairing too), the
 line after pairing, the package's post-install note and the daemon's `sync.log`
 all name the port and print the rule. A device that can't reach the other one
@@ -327,6 +341,59 @@ sudo ufw allow from 192.168.1.0/24 to any port 47823 proto tcp comment 'Clippy L
 > **Updating from a pre-1.5.2 build?** The pairing protocol changed for the
 > SPAKE2 security fix, so existing pairings are disabled and shown as *"re-pair
 > required"* — re-pair once (both devices on 1.5.2) to resume syncing.
+
+## iOS sync (iPhone and iPad)
+
+Copy on your iPhone or iPad and paste on your Linux computer, or the other way
+round. Text and images both work; iPhone photos arrive upright and as JPEG or
+PNG, so every app can paste them.
+
+There is no App Store app. Clippy gives you four shortcuts for Apple's
+**Shortcuts** app, and they talk to Clippy on your local network. Nothing goes
+through a cloud.
+
+<img src="docs/screenshot-ios-sync.png" width="660" alt="Clippy settings, iOS sync page: two linked devices, the connection, and optional automatic sending">
+
+### Set it up
+
+1. In Clippy: **Settings → iOS sync → Add iPhone or iPad…**
+2. On the iPhone, scan the four codes with the Camera and tap **Add Shortcut**
+   for each one. Keep their names.
+3. Run **Clippy Link** on the iPhone and scan the code that Clippy shows.
+   The device turns green in the list.
+
+<img src="docs/screenshot-add-ios.png" width="480" alt="The Add iPhone or iPad window: a name field and four QR codes, one per shortcut">
+
+### Send and get clips
+
+- **Back Tap** (iPhone): in iOS **Settings → Accessibility → Touch → Back
+  Tap**, set **Double Tap** to *Send to Clippy* and **Triple Tap** to *Get
+  from Clippy*. On an iPad, run the two shortcuts from a widget or the Home
+  Screen.
+- **Every copy, automatically** (optional): this needs the free
+  [Clip](https://altstore.io/) app on iOS 27 or later, from AltStore
+  (recommended) or as a TestFlight beta. In Clippy, click **Set up…** on the
+  iOS sync page. The illustrated
+  [step-by-step guide](https://davidboulay.com/apps/clippy/install-clip/) shows
+  every screen.
+- **When the computer uses the iPhone's hotspot**: two extra iPhone
+  automations keep automatic sending on. See the tutorial in
+  [docs/iphone-shortcut.md](docs/iphone-shortcut.md#5-triggers).
+
+<img src="docs/screenshot-ios-auto.png" width="480" alt="Optional automatic sending: install the Clip app with AltStore (recommended) or TestFlight">
+
+### Security and limits
+
+- Each device gets its own key from the link code. Every request is signed
+  with it, is valid for about 90 seconds, and is refused if it is replayed.
+- Clippy accepts requests only from your local network, on TCP port
+  **47824**. If a firewall blocks the port, the iOS sync page shows an
+  **Allow on my network** button.
+- **The clip contents are not encrypted** on the local network. Use iOS sync on
+  networks you trust. The details are in
+  [docs/iphone-bridge.md](docs/iphone-bridge.md).
+- iOS sync runs on **Linux** for now. Tested on an iPhone; the iPad uses the
+  same shortcuts.
 
 ## How it's built
 

@@ -1,0 +1,283 @@
+# The Clippy shortcuts: build steps
+
+Status: tested on a real iPhone (French iOS), 2026-12-09. **Most people
+don't build these**: Settings → iOS sync shows a QR code for each shared
+shortcut (iCloud links, in `clippy/iphone.py`). This page is how they are
+built, to change or rebuild them, plus the tethering tutorial (section 5),
+which is not shared.
+
+**Install (most people):** scan the codes in Settings → iOS sync, or open
+these links on the iPhone, in this order:
+
+1. [Clippy Sign](https://www.icloud.com/shortcuts/1af75bc68f714776a6ea4179c26bdef0)
+2. [Clippy Link](https://www.icloud.com/shortcuts/3e34bd279f304e59ba279e976d8786a3)
+3. [Send to Clippy](https://www.icloud.com/shortcuts/a03aa44c43fb4393b7a167d69aa42861)
+4. [Get from Clippy](https://www.icloud.com/shortcuts/2e5b79548ea84fbfac0d9c4943f5b3e8)
+5. [Automatic send with the Clip app](https://www.icloud.com/shortcuts/3e02756907c547208967fb9997734920)
+   (its trigger is Clip from TestFlight; with Clip from AltStore, pick Clip
+   again in the trigger)
+
+Keep their names: they call each other by name. Then run **Clippy Link** and
+scan the code Clippy shows.
+
+**Building them (to change or rebuild them):** four shortcuts. **Each numbered section below (1–4) is a separate shortcut:**
+in the Shortcuts app, tap **+**, give it the section's name, and add that
+section's actions. Section 5 is not a shortcut: it hooks them to Back Tap and
+the Clip app. One helper does the signing, so the other three stay short:
+
+| Shortcut | Job | Run by |
+|---|---|---|
+| **Clippy Sign** | Reads the saved link, signs one request | the three others (never by hand) |
+| **Clippy Link** | Scans the QR code, saves it, says "Linked ✓" | you, once per computer |
+| **Send to Clippy** | Sends the iPhone clipboard to the computer | Back Tap, or the Clip automation |
+| **Get from Clippy** | Puts the computer's latest clip on the iPhone | Back Tap |
+
+> **Type, don't paste.** Text pasted into a Shortcuts field from a web page or
+> a document keeps its formatting, and Shortcuts then fails with *"couldn't
+> convert from RTF to URL"* (seen on the first build, and with Velocity before
+> it). Type URLs, paths, keys and header names on the keyboard.
+
+Conventions below:
+
+- **Bold** = an action's name, as found in the Shortcuts search field.
+- `[Name]` = a variable or magic variable you insert (tap the field, then
+  *Select Variable* or the variable bar).
+- Rename a magic variable by tapping it, then *Rename*. Names here are only to
+  keep the steps readable; the shortcut works without renaming.
+
+The protocol these follow is in `docs/iphone-bridge.md` §3.3–3.4.
+
+---
+
+## 1. Clippy Sign (the helper)
+
+Input: the text `METHOD` + `path` glued together, e.g. `GET/iphone/v1/hello`.
+Output: a dictionary with `base` (e.g. `http://clippy-a1b2c3.local:47824`) and
+`auth` (the `X-Clippy-Auth` value).
+
+In the shortcut's details (ⓘ): turn **Show in Share Sheet** off. It needs
+no input type beyond Text.
+
+1. **Get File from Folder**: Folder = *Shortcuts*, Path = `clippy-link.json`,
+   *Error If Not Found* on.
+2. **Get Dictionary from Input**: input = the file. Rename result → `Link`.
+3. **Get Dictionary Value**: *Value* for key `base` in `[Link]` → rename `Base`.
+   It is the whole address as text, e.g. `http://clippy-a1b2c3.local:47824`.
+   Don't build it from `host` and `port`: Shortcuts formats the number for your
+   region, and in French 47824 becomes "47 824", a URL that can't connect.
+4. **Get Dictionary Value**: key `id` in `[Link]` → `Id`.
+5. **Get Dictionary Value**: key `key` in `[Link]` → `Key`.
+6. **Get Contents of URL**: URL = `[Base]/iphone/v1/time`, Method GET.
+   Rename result → `Time`. (Clippy's own clock: the phone's clock and time zone
+   never matter.)
+7. **Random Number**: Minimum `100000`, Maximum `999999999` → `Nonce`.
+8. **Text**: `[Key][Time][Nonce][Shortcut Input]` (no spaces, nothing
+   between them).
+9. **Generate Hash**: Type *SHA256*, input = the Text above → `Sig`.
+10. **Text**: `[Id].[Time].[Nonce].[Sig]` (dots between) → `Auth`.
+11. **Dictionary**: add two Text items: `base` = `[Base]`, `auth` = `[Auth]`.
+12. **Stop and Output**: the Dictionary.
+
+## 2. Clippy Link (run once)
+
+1. **Scan QR or Barcode**. Point it at the code in *Settings → iOS sync*.
+2. **Get Text from Input**: input = `[QR/Barcode]`. Required: without it the
+   next step saves the *picture* of the code (a PNG named link.json; seen on the
+   first build) and every value read from it is empty.
+3. **Set Name**: Name of `[Text]` (from step 2, not the scan) to `clippy-link.json`.
+4. **Save File**: `[Renamed Item]`, *Ask Where to Save* off, Destination
+   *Shortcuts*, Subpath **empty**, *Overwrite If File Exists* on. Without
+   *Overwrite*, iOS saves `clippy-link 2.json` and the helper keeps reading the
+   old file.
+5. **Run Shortcut**: *Clippy Sign*, input = **Text** `GET/iphone/v1/hello`
+   (add a Text action with that, before this one, and pass it as input).
+6. **Get Dictionary Value**: key `base` in `[Shortcut Result]` → `Base`.
+7. **Get Dictionary Value**: key `auth` in `[Shortcut Result]` → `Auth`.
+8. **Get Contents of URL**: URL `[Base]/iphone/v1/hello`, Method GET,
+   Headers: `X-Clippy-Auth` = `[Auth]`.
+9. **Show Result**: `[Contents of URL]`. Expect: *Linked to <computer> ✓*. The
+   computer's Settings tab turns green at the same moment.
+
+## 3. Send to Clippy
+
+1. **Get Clipboard**.
+2. **Get Type**: input = `[Clipboard]` (French: *Obtenir le type*).
+3. **If** `[Type]` *contains* `Image`:
+   1. **Get Images from Input**: input = `[Clipboard]`.
+   2. **Set Variable** `Body` to `[Images]`.
+4. **Otherwise**:
+   1. **Get Text from Input**: input = `[Clipboard]` (plain text: a rich-text
+      copy would otherwise arrive as RTF source).
+   2. **Set Variable** `Body` to `[Text]`.
+5. **End If**
+
+Check the clipboard's **type**, not its content: Shortcuts converts anything
+it is asked for. *Get Images* on text returns a picture of the text laid out as
+a page (a copied command arrived as a 2400 × 3150 PNG), and *Get Text* on a
+photo returns its name ("Clipboard 9 déc. 2026 à 00.02"). *Get Type* says
+`Image` for a photo, also on a French iPhone.
+
+**Set every input by hand.** A new action takes the output of the action just
+above it. Here *Get Images* would take `[Type]` and send a picture of the word
+"Image". All three actions in steps 2–4 take `[Clipboard]`.
+
+6. **Text**: `POST/iphone/v1/clip` → **Run Shortcut** *Clippy Sign* with it.
+7. **Get Dictionary Value** `base`, then `auth`, from `[Shortcut Result]`.
+8. **Get Contents of URL**: URL `[Base]/iphone/v1/clip`, Method POST,
+   Headers `X-Clippy-Auth` = `[Auth]`, Request Body **File** = `[Body]`.
+9. **If** `[Contents of URL]` *does not begin with* `Already`:
+   1. **Show Notification**: `[Contents of URL]` (e.g. *Sent to <computer> ✓*).
+10. **End If**
+
+Files (a PDF in Files, a zip) are not handled by this version: they go in
+with **Get Clipboard** as a file only if you copied a file. Text and images
+first; files once these work.
+
+## 4. Get from Clippy
+
+1. **Text**: `GET/iphone/v1/clip` → **Run Shortcut** *Clippy Sign* with it.
+2. **Get Dictionary Value** `base`, then `auth`, from `[Shortcut Result]`.
+3. **Get Contents of URL**: URL `[Base]/iphone/v1/clip`, Method GET, Headers
+   `X-Clippy-Auth` = `[Auth]`.
+4. **If** `[Contents of URL]` *begins with* `Clippy:`:
+   1. **Show Notification**: `[Contents of URL]` (an error sentence from
+      Clippy; don't put it on the clipboard).
+   2. **Stop This Shortcut**.
+5. **End If**
+6. **Get Type**: input = `[Contents of URL]`.
+7. **If** `[Type]` *contains* `Image`:
+   1. **Get Images from Input**: input = `[Contents of URL]`.
+   2. **Copy to Clipboard**: `[Images]`.
+8. **Otherwise**:
+   1. **Get Text from Input**: input = `[Contents of URL]`.
+   2. **Copy to Clipboard**: `[Text]`.
+9. **End If**
+10. **Show Notification**: `Copied from Clippy ✓`.
+
+Don't copy `[Contents of URL]` directly: Shortcuts keeps it as a *file* (named
+`clip`, after the URL), and an app pastes a file as its name. Seen on the
+first build: the phone pasted "clip", and the Clip automation sent that word
+back to the computer. Set every input by hand.
+
+## 5. Triggers
+
+**One gesture (no other app):** Settings → Accessibility → Touch → Back Tap:
+*Double Tap* = Send to Clippy, *Triple Tap* = Get from Clippy.
+
+**Automatic send with the Clip app** (replaces the Velocity automation; keep
+Velocity's for a week, then delete it):
+
+Shortcuts → Automation → **+** → *Notification* → App = Clip, Title contains
+`Clipboard Changed` → *Run Immediately*, *Notify* off. Actions:
+
+1. **Get Network Details**: *Wi-Fi* → *Network Name*.
+2. **If** `[Network Details]` *has any value* (the phone is on a Wi-Fi):
+   1. **Run Shortcut**: Send to Clippy.
+3. **End If**
+
+It sends on every Wi-Fi: home, office, a friend's. On mobile data it does
+nothing, quietly, unless the computer is near (below). Limits:
+
+- On a Wi-Fi without the computer (a café), each copy shows a "couldn't
+  connect" error. Shortcuts has no "ignore errors" for *Get Contents of URL*,
+  so the condition is the only way to skip quietly. To avoid it, use *is any
+  of* with a list of your networks instead of *has any value*.
+- Some office and hotel networks keep devices from seeing each other; nothing
+  gets through there.
+
+**When the iPhone shares its connection with the computer** (Personal
+Hotspot, by Wi-Fi or USB), the phone is not on a Wi-Fi, and Shortcuts can't
+read whether the hotspot is on: its own address stays the mobile-data one
+(e.g. `192.0.0.2`). The computer's **Bluetooth** connection is the signal: two
+small automations keep a file up to date, and the Clip shortcut reads it.
+
+This part is a tutorial only. The two automations are not among the shared
+shortcuts, because their trigger names your own computer.
+
+On recent iOS an automation is a shortcut whose first block is the trigger;
+turn **Confirm Before Run** off (the old "Run Immediately").
+
+1. **Laptop connected**: trigger *Bluetooth: When <computer> is Connected*.
+   Actions: **Text** `on` → **Set Name** `clippy-near-laptop.txt` → **Save File**
+   (*Shortcuts*, subpath empty, *Overwrite* on).
+2. **Laptop disconnected**: the same with *Disconnected* and the text `off`
+   (writing "off" avoids the confirmation iOS asks before deleting a file).
+3. In the Clip shortcut, the check becomes:
+
+   ```
+   Get Network Details (Wi-Fi → Network Name)
+   If Network Name has any value
+       Run Shortcut: Send to Clippy
+   Otherwise
+       Get File from Folder: clippy-near-laptop.txt  (folder untouched; Error If Not Found: off)
+       Get Text from Input: File
+       If Text is "on"
+           Run Shortcut: Send to Clippy
+       End If
+   End If
+   ```
+
+   A new *Get File from Folder* has *Error If Not Found* **on**: turn it off,
+   or every copy on mobile data fails for people without this tutorial.
+
+The computer must be paired with the iPhone by Bluetooth once (it shows in
+iPhone Settings → Bluetooth → My Devices). One case still shows errors: the
+computer is near and connected by Bluetooth, but on its own Wi-Fi while the
+phone is on mobile data. Rare. Back Tap works everywhere, without any
+condition.
+
+"Get from Clippy" doesn't make a loop: Clippy answers *Already on <computer>*
+for what it just gave the phone, and Send to Clippy stays silent on that
+answer.
+
+## 6. When something fails
+
+The phone shows one sentence from Clippy; the computer shows the same problem
+in *Settings → iOS sync* (the iPhone's row) and in `clippy iphone list`.
+
+| The phone says | Meaning | Fix |
+|---|---|---|
+| *clippy-link.json doesn't exist* | Clippy Link hasn't saved the file yet | Run Clippy Link; check Files → iCloud Drive → Shortcuts |
+| *wrong key for <computer>* | `[Key]`, `[Time]`, `[Nonce]` or the method/path text differ from what Clippy expects | Check step 8 of Clippy Sign: no spaces; Shortcut Input is exactly e.g. `POST/iphone/v1/clip` |
+| *this shortcut isn't linked* | the header is missing or malformed | Check the header name `X-Clippy-Auth` and the dots in step 10 |
+| *this iPhone was removed* | it was removed in Settings | Add it again, run Clippy Link |
+| *only devices on your local network* | the phone isn't on the LAN | Join the Wi-Fi or hotspot |
+| *couldn't convert from RTF to URL* | a URL part was pasted with its formatting, or `base` is empty | type the URL part by hand; check `clippy-link.json` is ~300 bytes of text, not a PNG (Clippy Link step 2) |
+| `auth` has two dots side by side (`id..nonce`) | the time is empty because `base` is empty | Clippy Sign step 3: retype the key `base` (lowercase, no space); its input is `[Link]` |
+| copied text arrives as a picture of a page | Send to Clippy asks for images first | Branch on **Get Type** (section 3) |
+| a picture of the word "Image" arrives | *Get Images* takes `[Type]`, not `[Clipboard]` | Set its input to `[Clipboard]` by hand |
+| Get from Clippy pastes `clip` or a file name | the result was copied as a file | Branch on **Get Type** before *Copy to Clipboard* (section 4) |
+| a photo arrives as text (its name) | the branch checks text instead of the type | Branch on **Get Type** (section 3) |
+| *Could not connect to the server* right away | wrong address | Safari on the phone: open `<base>/iphone/v1/time`; it must show a number. A space in the port (`47 824`) means the address was built from the number |
+| Nothing, then a timeout | firewall, or the name doesn't resolve | Settings → iOS sync shows the firewall card if blocked; else use `ip_base` instead of `base` in Clippy Sign step 3 |
+| *too large* | over the size limit (Sync tab) | — |
+
+## Lessons from the first build (2026-12-08/09)
+
+- Each numbered section is its own shortcut.
+- Never build a URL from a number in Shortcuts: it is formatted for the
+  region ("47 824").
+- **Save File** with the raw scan result saves the QR code's picture. Use
+  **Get Text from Input** first.
+- Text pasted into Shortcuts fields keeps its formatting and breaks URLs.
+- Shortcuts converts anything it is asked for: branch on **Get Type**, never on
+  what *Get Images* or *Get Text* return.
+- A new action takes the output of the action above it: set inputs by hand.
+- *Get Contents of URL* returns a file; copied as is, it pastes as its name.
+  Turn it into an image or text first. Clippy r7 sends an image copied as a
+  file (a .jpg from the file manager) as an image.
+- iPhone photos are stored sideways with an EXIF "rotate" tag; Clippy r6 turns
+  them upright on arrival.
+- iOS keeps edited and cropped screenshots as HEIC, which many Linux apps
+  (the Claude app among them) can't paste. Clippy r8 converts HEIC on arrival:
+  PNG for a screenshot, JPEG for a camera photo (needs libheif).
+- Shortcuts can't tell "sharing my connection" from "on mobile data": the
+  hotspot state isn't readable and the phone's address doesn't change. A
+  Bluetooth trigger on the computer stands in for it.
+- **Save File** doesn't create a missing folder, so a `Clippy/` subfolder would
+  have to be made by hand on every iPhone. The files sit at the top of the
+  Shortcuts folder instead, which always exists: `clippy-link.json`,
+  `clippy-near-laptop.txt`.
+- A folder picked in *Get File from Folder* is stored as a reference to *your*
+  iCloud folder (with an account ID) and breaks on other phones. Leave the
+  folder field as the action created it (the Shortcuts folder) and type a path.

@@ -139,26 +139,47 @@ class Block:
     """
 
     def __init__(self, name: str, port: int, scope: str, argv: List[str],
-                 shell: str):
+                 shell: str, who: str = "your other devices"):
         self.name, self.port, self.scope = name, port, scope
         self.argv, self.shell = argv, shell
+        self.who = who      # who can't reach us, in the wording
 
     def note(self) -> str:
         """The one-paragraph CLI/log wording (what ``blocking`` returns)."""
         return (f"{self.name} is active and nothing allows inbound TCP "
-                f"{self.port}, so clips copied on your other devices are "
+                f"{self.port}, so clips copied on {self.who} are "
                 f"dropped before Clippy sees them. Allow it on your LAN:\n"
                 f"    {self.shell}")
 
 
-def find_block(port: int) -> Optional[Block]:
+# Every private IPv4 range: the home LAN, an office, and the iPhone's own
+# hotspot (172.20.10.0/28), which a rule scoped to the current /24 misses the
+# moment the laptop joins the phone's hotspot.
+PRIVATE_NETS = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+
+
+def find_block(port: int, scopes: Optional[List[str]] = None,
+               purpose: str = "Clippy LAN sync",
+               who: str = "your other devices") -> Optional[Block]:
     """The firewall dropping inbound ``port``, or None.
 
     None means "no problem found", which includes "no firewall we recognise"
     and "we could not read the rules" -- this is a hint, never a gate.
+
+    ``scopes`` are the source ranges the fix allows (default: this machine's
+    /24). Several become one root command, so the user is asked once.
     """
     if sys.platform != "linux":
         return None
+    if (scopes and _service_active("ufw") and _ufw_enabled() and _ufw_drops_input()
+            and _ufw_allows(port) is False):
+        import shlex
+        cmds = [["ufw", "allow", "from", c, "to", "any", "port", str(port),
+                 "proto", "tcp", "comment", purpose] for c in scopes]
+        line = " && ".join(shlex.join(c) for c in cmds)
+        return Block("ufw", port, "your private networks (home, office, hotspot)",
+                     ["sh", "-c", line],
+                     " && ".join("sudo " + shlex.join(c) for c in cmds), who)
     if (_service_active("ufw") and _ufw_enabled() and _ufw_drops_input()
             and _ufw_allows(port) is False):
         cidr = _lan_cidr()
@@ -171,7 +192,7 @@ def find_block(port: int) -> Optional[Block]:
         cmd = (f"firewall-cmd --permanent --zone=home --add-port={port}/tcp"
                f" && firewall-cmd --reload")
         return Block("firewalld", port, "the home zone", ["sh", "-c", cmd],
-                     f"sudo sh -c '{cmd}'")
+                     f"sudo sh -c '{cmd}'", who)
     return None
 
 
@@ -179,6 +200,19 @@ def blocking(port: int) -> Optional[str]:
     """:func:`find_block` as the note printed by the CLI and the daemon log."""
     b = find_block(port)
     return b.note() if b else None
+
+
+def iphone_block() -> Optional[Block]:
+    """:func:`find_block` for the iPhone bridge port, open to every private
+    network (honours CLIPPY_NO_FW_HINT)."""
+    if os.environ.get("CLIPPY_NO_FW_HINT"):
+        return None
+    from . import config
+    try:
+        return find_block(config.IPHONE_PORT, list(PRIVATE_NETS),
+                          "Clippy iPhone bridge", "your iPhone")
+    except Exception:
+        return None
 
 
 def can_elevate() -> bool:

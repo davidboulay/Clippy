@@ -9,7 +9,7 @@ arch=('any')
 url="https://github.com/davidboulay/Clippy"
 license=('MIT')
 depends=('python' 'python-gobject' 'gtk3' 'gtk-layer-shell'
-         'libayatana-appindicator' 'wl-clipboard')
+         'libayatana-appindicator' 'wl-clipboard' 'qrencode' 'libheif')
 optdepends=('python-pynacl: encrypted LAN clipboard sync'
             'python-zeroconf: peer discovery for LAN sync'
             'python-spake2: pairing handshake for LAN sync'

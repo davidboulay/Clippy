@@ -107,6 +107,7 @@ class AppController:
 
     def __init__(self, engine=None):
         self.sync = engine  # SyncEngine or None; used by the settings Sync UI
+        self.bridge = None  # iphone.Bridge or None; used by the settings iPhone UI
         self._progress = None
         from gi.repository import Gdk, Gtk
 
@@ -412,11 +413,66 @@ def _current_clipboard(entry_id: str) -> None:
         pass
 
 
-def _sync_query(engine):
+def _make_bridge(engine):
+    """The iPhone bridge. Created always (so `clippy iphone add` works), but
+    it only listens once an iPhone has been added."""
+    try:
+        from . import iphone
+        bridge = iphone.Bridge(
+            on_stored=(engine.broadcast_id if engine is not None else None),
+            machine_name=(engine.device_name if engine is not None else None))
+    except Exception as exc:
+        print(f"clippy: iPhone bridge unavailable ({exc})", file=sys.stderr)
+        return None
+    try:
+        bridge.ensure_running()
+    except OSError as exc:
+        # Port taken: keep the bridge object so `clippy iphone list` can say so.
+        print(f"clippy: iPhone bridge cannot listen on port {bridge.port} ({exc})",
+              file=sys.stderr)
+    return bridge
+
+
+def _iphone_query(bridge, cmd, arg):
+    """IPC commands for the iPhone bridge; None if ``cmd`` isn't one."""
+    import json
+    if not cmd.startswith("iphone-"):
+        return None
+    if bridge is None:
+        return "err the iPhone bridge is unavailable (see the daemon's output)"
+    if cmd == "iphone-add":
+        rec = bridge.add_phone(arg.strip())
+        try:
+            bridge.start()
+        except OSError as exc:
+            bridge.remove_phone(rec["id"])
+            return f"err cannot listen on port {bridge.port}: {exc}"
+        return json.dumps(rec)
+    if cmd == "iphone-list":
+        return json.dumps(bridge.status())
+    if cmd == "iphone-link":
+        try:
+            return json.dumps({"link": bridge.link_text(arg.strip())})
+        except KeyError:
+            return "err no such iPhone"
+    if cmd == "iphone-remove":
+        name = bridge.remove_phone(arg.strip())
+        if name is None:
+            return "err no such iPhone"
+        if not bridge.has_phones():
+            bridge.stop()
+        return json.dumps({"removed": name})
+    return "err"
+
+
+def _sync_query(engine, bridge=None):
     """IPC query handler for sync commands (runs on the IPC server thread)."""
     import json
 
     def query(cmd, arg):
+        reply = _iphone_query(bridge, cmd, arg)
+        if reply is not None:
+            return reply
         # _current is handled before the sync check: it has nothing to do with
         # sync and must work when sync is disabled.
         if cmd == "_current":
@@ -454,14 +510,14 @@ def _sync_query(engine):
     return query
 
 
-def _run_headless(engine) -> int:
+def _run_headless(engine, bridge=None) -> int:
     """macOS path: no GTK. Poll the pasteboard, capture, broadcast; serve IPC."""
     import signal
     import threading
     from . import clipboard
     from .capture import capture_current
 
-    server = ipc.Server(handler=lambda cmd: None, query=_sync_query(engine))
+    server = ipc.Server(handler=lambda cmd: None, query=_sync_query(engine, bridge))
     server.start()
 
     def on_change():
@@ -488,17 +544,20 @@ def _run_headless(engine) -> int:
     # sending to the address we happened to have at launch.
     def _readvertise_loop():
         while not stop.wait(180):
-            if engine is not None:
-                try:
-                    engine.readvertise()
-                except Exception:
-                    pass
+            for svc in (engine, bridge):
+                if svc is not None:
+                    try:
+                        svc.readvertise()
+                    except Exception:
+                        pass
     threading.Thread(target=_readvertise_loop, daemon=True).start()
 
     try:
         stop.wait()
     finally:
         server.stop()
+        if bridge is not None:
+            bridge.stop()
         if engine is not None:
             engine.stop()
     return 0
@@ -533,9 +592,10 @@ def run_daemon() -> int:
         return 0
 
     engine = _make_engine()
+    bridge = _make_bridge(engine)
 
     if sys.platform == "darwin":
-        return _run_headless(engine)
+        return _run_headless(engine, bridge)
 
     _install_icon()
     sound.ensure()
@@ -545,6 +605,7 @@ def run_daemon() -> int:
     from gi.repository import GLib, Gtk  # noqa: E402
 
     controller = AppController(engine)
+    controller.bridge = bridge
 
     # Sender-side transfer progress (big media): hop onto the GTK thread.
     if engine is not None:
@@ -553,10 +614,14 @@ def run_daemon() -> int:
             GLib.idle_add(controller.progress_update, name, sent, total, done))
         # Keep our mDNS presence fresh so peers re-discover us after blips.
         GLib.timeout_add_seconds(180, lambda: (engine.readvertise(), True)[1])
+    if bridge is not None:
+        # Same for the iPhone's clippy-<id>.local name: follow dock/undock,
+        # hotspot and Wi-Fi changes, or the shortcut hangs on a stale address.
+        GLib.timeout_add_seconds(60, lambda: (bridge.readvertise(), True)[1])
 
     server = ipc.Server(
         handler=lambda cmd: GLib.idle_add(controller.handle_command, cmd),
-        query=_sync_query(engine),
+        query=_sync_query(engine, bridge),
     )
     server.start()
 
@@ -615,6 +680,8 @@ def run_daemon() -> int:
         _recover_capture()
         server.stop()
         x11clip.stop()
+        if bridge is not None:
+            bridge.stop()
         if engine is not None:
             engine.stop()
         watcher.stop()

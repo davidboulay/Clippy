@@ -47,6 +47,11 @@ SYNC_CHUNK = 1024 * 1024                # streamed media chunk size (1 MiB)
 SYNC_MAX_DEFAULT = 512 * 1024 * 1024    # default media size cap (512 MiB)
 SYNC_MAX_CEILING = 2 * 1024 * 1024 * 1024  # hard ceiling the user can raise to (2 GiB)
 PROGRESS_MIN_DEFAULT = 5 * 1024 * 1024  # show a transfer progress bar above this
+
+# --- iPhone bridge (see clippy/iphone.py) ---
+IPHONE_PORT = 47824                     # plain-HTTP endpoint an iOS Shortcut calls
+IPHONE_SERVICE = "_clippy-iphone._tcp.local."
+IPHONES_PATH = DATA_DIR / "iphones.json"   # linked iPhones and their keys (0600)
 SOUND_PATH = DATA_DIR / "copy.wav"
 # Icon copied into a private theme dir so the tray can reference it by name.
 ICON_THEME_DIR = DATA_DIR / "icons"

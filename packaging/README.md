@@ -26,7 +26,7 @@ sudo apt install ./dist/clippy_<version>_all.deb
   `/usr/bin/clippy`, the hicolor icons, and `clippy.desktop`.
 - `Depends:` python3, python3-gi, gir1.2-gtk-3.0, gir1.2-gtklayershell-0.1,
   libgtk-layer-shell0, gir1.2-ayatanaappindicator3-0.1,
-  libayatana-appindicator3-1, wl-clipboard. `Recommends:` pipewire-bin |
+  libayatana-appindicator3-1, wl-clipboard, qrencode (QR code for linking an iPhone), libheif-examples (iPhone HEIC screenshots → PNG). `Recommends:` pipewire-bin |
   pulseaudio-utils (copy sound).
 - No network or sudo needed to *build* it.
 
@@ -74,7 +74,7 @@ sudo pacman -U packaging/arch/clippy-*.pkg.tar.zst
 
 - `arch=('any')` (pure Python; the GI/GTK deps come from pacman).
 - `Depends:` python, python-gobject, gtk3, gtk-layer-shell,
-  libayatana-appindicator, wl-clipboard. Everything else — LAN sync
+  libayatana-appindicator, wl-clipboard, qrencode, libheif. Everything else — LAN sync
   (`python-pynacl`, `python-zeroconf`, `python-spake2`), sounds, thumbnails,
   the XWayland fallback — is an `optdepend`, so a minimal install stays minimal.
 - **The package tree goes to `/usr/lib/clippy`, not site-packages**, and

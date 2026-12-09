@@ -123,6 +123,18 @@ def _relative_time(ts: float) -> str:
     return f"{delta // 86400} d ago"
 
 
+def upright_pixbuf(path: str, width: int, height: int) -> GdkPixbuf.Pixbuf:
+    """The image at ``path``, scaled into ``width`` x ``height``, the way up
+    its EXIF tag says. Phone photos are often stored sideways with an
+    "orientation" tag (6 = turn 90°); GdkPixbuf doesn't apply it by itself,
+    so an iPhone portrait showed lying down. Orientations 5–8 swap width and
+    height, so the box is swapped before scaling."""
+    pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, width, height, True)
+    if (pixbuf.get_option("orientation") or "1") in ("5", "6", "7", "8"):
+        pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, height, width, True)
+    return pixbuf.apply_embedded_orientation() or pixbuf
+
+
 def _icon_pixbuf(size: int) -> Optional[GdkPixbuf.Pixbuf]:
     for path in (config.ICON_PATH, config.BUNDLED_ICON):
         if path.exists():
@@ -236,9 +248,8 @@ class Tile(Gtk.EventBox):
     @staticmethod
     def _load_image(path: str) -> Optional[Gtk.Image]:
         try:
-            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                path, config.TILE_WIDTH - 24, config.TILE_CONTENT_HEIGHT, True
-            )
+            pixbuf = upright_pixbuf(path, config.TILE_WIDTH - 24,
+                                    config.TILE_CONTENT_HEIGHT)
         except (GLib.Error, OSError):
             return None
         image = Gtk.Image.new_from_pixbuf(pixbuf)
@@ -498,11 +509,12 @@ class Panel:
             g.pack_start(label, False, False, 0)
             bar.pack_start(g, False, False, 0)
 
-        group(("←", "→"), "navigate")
+        group(("←", "→"), "move")
         group(("↵",), "paste")
-        group(("right-click",), "for options", keycap=False)
+        group(("Ctrl", "1…9"), "paste item 1 to 9")
         group(("Ctrl", "P"), "pin")
         group(("Del",), "delete")
+        group(("right-click",), "for more", keycap=False)
         group(("Esc",), "close")
         return bar
 
@@ -518,7 +530,9 @@ class Panel:
         title.get_style_context().add_class("title")
         header.pack_start(title, False, False, 0)
 
-        self.tabbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.tabbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self.tabbar.get_style_context().add_class("segmented")
+        self.tabbar.set_valign(Gtk.Align.CENTER)
         header.pack_start(self.tabbar, False, False, 0)
         self._build_tabbar()
 
@@ -528,82 +542,49 @@ class Panel:
         self.search.connect("search-changed", self._on_search)
         header.pack_start(self.search, True, True, 0)
 
-        header.pack_start(self._build_filter_button(), False, False, 0)
+        header.pack_start(self._build_filter_chips(), False, False, 0)
 
         self.count_label = Gtk.Label(label="")
         self.count_label.get_style_context().add_class("count")
         header.pack_end(self.count_label, False, False, 0)
 
-        gear = Gtk.Button(label="⚙")
+        gear = Gtk.Button()
+        gear.set_image(Gtk.Image.new_from_icon_name(
+            "emblem-system-symbolic", Gtk.IconSize.BUTTON))
         gear.get_style_context().add_class("iconbtn")
         gear.set_tooltip_text("Settings")
         gear.connect("clicked", self._on_settings)
         header.pack_end(gear, False, False, 0)
         return header
 
-    def _build_filter_button(self) -> Gtk.Widget:
-        """A funnel MenuButton: pick one type bucket (or All) to show."""
-        btn = Gtk.MenuButton()
-        btn.get_style_context().add_class("iconbtn")
-        btn.set_tooltip_text("Filter by type")
-        btn.set_image(Gtk.Image.new_from_icon_name(
-            "view-filter-symbolic", Gtk.IconSize.MENU))
-        self.filter_btn = btn
+    # Filter chips: the common buckets, one click each. "Files" covers every
+    # non-text, non-image bucket (video, audio, PDF, sheets, archives, other).
+    _CHIPS = ((None, "All"), ("text", "Text"), ("image", "Images"), ("files", "Files"))
 
-        pop = Gtk.Popover()
-        pop.get_style_context().add_class("filter-popover")
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        box.set_margin_top(6)
-        box.set_margin_bottom(6)
-        box.set_margin_start(6)
-        box.set_margin_end(6)
-        self._filter_checks: dict = {}
-
-        def add_row(key, label, icon_name):
-            row = Gtk.Button()
-            row.get_style_context().add_class("filter-row")
-            h = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            img = (Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU)
-                   if icon_name else Gtk.Image())
-            img.set_size_request(16, 16)
-            h.pack_start(img, False, False, 0)
-            lbl = Gtk.Label(label=label)
-            lbl.set_xalign(0.0)
-            h.pack_start(lbl, True, True, 0)
-            check = Gtk.Image.new_from_icon_name(
-                "object-select-symbolic", Gtk.IconSize.MENU)
-            check.set_no_show_all(True)
-            h.pack_end(check, False, False, 0)
-            row.add(h)
-            row.connect("clicked", lambda _b, k=key: self._on_type_filter(k))
-            self._filter_checks[key] = check
-            box.pack_start(row, False, False, 0)
-
-        add_row(None, "All types", None)
-        for key, label, icon_name in clip_types.TYPE_FILTERS:
-            add_row(key, label, icon_name)
-        box.show_all()
-        self._update_filter_checks()
-        pop.add(box)
-        self._track_popup(pop)
-        btn.set_popover(pop)
-        return btn
-
-    def _update_filter_checks(self) -> None:
-        for key, check in self._filter_checks.items():
-            check.set_visible(key == self._type_filter)
+    def _build_filter_chips(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        box.set_valign(Gtk.Align.CENTER)
+        self._chips: dict = {}
+        for key, label in self._CHIPS:
+            chip = Gtk.ToggleButton(label=label)
+            chip.get_style_context().add_class("chip")
+            chip.set_active(key == self._type_filter)
+            chip.connect("clicked", lambda _b, k=key: self._on_type_filter(k))
+            self._chips[key] = chip
+            box.pack_start(chip, False, False, 0)
+        return box
 
     def _on_type_filter(self, key) -> None:
+        if getattr(self, "_chip_sync", False):
+            return
         self._type_filter = key
-        self._update_filter_checks()
-        ctx = self.filter_btn.get_style_context()
-        if key:
-            ctx.add_class("active")
-        else:
-            ctx.remove_class("active")
-        pop = self.filter_btn.get_popover()
-        if pop is not None:
-            pop.popdown()
+        # Re-assert every chip (clicking the active one would toggle it off).
+        self._chip_sync = True
+        try:
+            for k, chip in self._chips.items():
+                chip.set_active(k == key)
+        finally:
+            self._chip_sync = False
         self.reload()
 
     # -- tab bar ----------------------------------------------------------
@@ -885,7 +866,10 @@ class Panel:
                         if ql in (e.text or "").lower()
                         or ql in (e.filename or "").lower()]
             ents.sort(key=lambda e: e.created_at, reverse=True)
-        if tf:
+        if tf == "files":
+            ents = [e for e in ents
+                    if clip_types.type_key(e) not in ("text", "image")]
+        elif tf:
             ents = [e for e in ents if clip_types.type_key(e) == tf]
         return ents[:config.DISPLAY_LIMIT], len(ents)
 
@@ -981,7 +965,7 @@ class Panel:
 
     def _mount_empty(self, pinned: bool) -> None:
         if self._type_filter:
-            label = next((l for k, l, _i in clip_types.TYPE_FILTERS
+            label = next((l for k, l in self._CHIPS
                           if k == self._type_filter), "matching")
             msg = (f"No {label.lower()} clips here.\n"
                    "Try another type or clear the filter.")
