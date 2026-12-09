@@ -61,7 +61,7 @@ from . import config, settings, storage
 
 API = "/iphone/v1"
 
-# The shortcuts the iPhone installs, as iCloud links (Settings → iPhone shows
+# The shortcuts the iPhone installs, as iCloud links (Settings → iPhone sync shows
 # each as a QR code to scan). Order = install order. They read and write files
 # at the top of iCloud Drive/Shortcuts (clippy-link.json, clippy-near-laptop.txt)
 # because Save File doesn't create a missing folder. The tethering automations

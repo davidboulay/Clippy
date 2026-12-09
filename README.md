@@ -298,7 +298,7 @@ Continuity already does it. Clippy's sync is for everyone else.
 
 ### Enable & pair
 
-1. Turn on sync: **Linux** — *Settings → Sync*, then restart Clippy; **macOS** —
+1. Turn on sync: **Linux** — *Settings → Desktop sync*, then restart Clippy; **macOS** —
    *Settings → Device sync*.
 2. On one device: **Show pairing code** (Linux CLI: `clippy pair`).
 3. On the other: **Enter code** (Linux CLI: `clippy pair <code>`, or

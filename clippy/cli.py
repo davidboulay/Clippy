@@ -233,7 +233,7 @@ def _cmd_iphone(action: str, arg: str) -> int:
         block = firewall.iphone_block()
         if block:
             print(f"\nThe iPhone can't connect until this is fixed "
-                  f"(or use Settings → iPhone → Allow on my network): {block.note()}")
+                  f"(or use Settings → iPhone sync → Allow on my network): {block.note()}")
         return 0
     if action == "link":
         _show_link(data["link"])

@@ -673,8 +673,8 @@ class SettingsWindow:
             "Clippy, Triple Tap = Get from Clippy."), False, False, 0)
         linked.pack_start(self._mini_card(
             "Send every copy automatically · optional",
-            "Needs the free Clip app. You can also do this later from the iPhone "
-            "page.",
+            "Needs the free Clip app. You can also do this later in iPhone sync "
+            "settings.",
             self._button("Set up…", lambda _b: self._sheet_go("s3a"))), False, False, 0)
         sh["linkedbox"] = linked
         s2.pack_start(linked, False, False, 0)
@@ -1201,10 +1201,10 @@ class SettingsWindow:
                   clear_btn)
 
         # ---- Sync / iPhone -------------------------------------------
-        syncp = self._page("sync", "Sync", "emblem-synchronizing-symbolic",
+        syncp = self._page("sync", "Desktop sync", "emblem-synchronizing-symbolic",
                            "Copy on one computer, paste on another.")
         self._build_sync_section(syncp, prefs)
-        iph = self._page("iphone", "iPhone", "phone-symbolic",
+        iph = self._page("iphone", "iPhone sync", "phone-symbolic",
                          "Copy on your iPhone and paste here, or the other way round, "
                          "with iOS Shortcuts. Clips travel unencrypted on your local "
                          "network; only devices on it can connect.")
