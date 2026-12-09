@@ -102,6 +102,142 @@ def _qr_pixbuf(text: str, scale: int = 5):
         return None
 
 
+class ScanAnimation(Gtk.DrawingArea):
+    """A phone that scans a QR code, on a loop: it lifts, the viewfinder
+    finds the code, a scan line sweeps it, and the "Open in Shortcuts" banner
+    drops in. Drawn with cairo, so it needs no image files and follows the
+    window's scale."""
+
+    PERIOD = 3.2  # seconds per loop
+
+    def __init__(self, accent=(0.35, 0.55, 0.98)):
+        super().__init__()
+        self.set_size_request(150, 250)
+        self._accent = accent
+        import random
+        rnd = random.Random(7)
+        self._grid = [[rnd.random() < 0.5 for _ in range(9)] for _ in range(9)]
+        self._t0 = None
+        self._tick = self.add_tick_callback(self._on_tick)
+        self.connect("draw", self._draw)
+        self.connect("destroy", lambda *_: self.remove_tick_callback(self._tick))
+
+    def _on_tick(self, _w, clock):
+        now = clock.get_frame_time() / 1e6
+        if self._t0 is None:
+            self._t0 = now
+        self._t = (now - self._t0) % self.PERIOD
+        self.queue_draw()
+        return True
+
+    @staticmethod
+    def _rrect(cr, x, y, w, h, r):
+        import math
+        cr.new_sub_path()
+        cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+        cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+        cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+        cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+        cr.close_path()
+
+    def _draw(self, _w, cr):
+        import math
+        t = getattr(self, "_t", 0.0)
+        p = t / self.PERIOD
+        W, H = self.get_allocated_width(), self.get_allocated_height()
+        bob = math.sin(p * 2 * math.pi) * 4
+        pw, ph = 120, 230
+        x0, y0 = (W - pw) / 2, (H - ph) / 2 + bob
+        # body and screen
+        self._rrect(cr, x0, y0, pw, ph, 22)
+        cr.set_source_rgb(0.12, 0.12, 0.13)
+        cr.fill_preserve()
+        cr.set_source_rgb(0.42, 0.42, 0.45)
+        cr.set_line_width(2)
+        cr.stroke()
+        sx, sy, sw, shh = x0 + 7, y0 + 7, pw - 14, ph - 14
+        self._rrect(cr, sx, sy, sw, shh, 16)
+        cr.set_source_rgb(0.05, 0.05, 0.06)
+        cr.fill()
+        self._rrect(cr, x0 + pw / 2 - 18, y0 + 12, 36, 9, 4.5)  # island
+        cr.set_source_rgb(0, 0, 0)
+        cr.fill()
+        # the code in the viewfinder, getting into focus
+        focus = min(1.0, p / 0.25)
+        q = 62
+        qx, qy = sx + (sw - q) / 2, sy + 62
+        cr.set_source_rgba(1, 1, 1, 0.35 + 0.65 * focus)
+        cr.rectangle(qx - 5, qy - 5, q + 10, q + 10)
+        cr.fill()
+        cell = q / 9
+        cr.set_source_rgb(0.05, 0.05, 0.06)
+        for r, row in enumerate(self._grid):
+            for c, on in enumerate(row):
+                finder = (r < 3 and c < 3) or (r < 3 and c > 5) or (r > 5 and c < 3)
+                if finder:
+                    edge = r in (0, 2, 6, 8) or c in (0, 2, 6, 8)
+                    on = edge or (r in (1, 7) and c in (1, 7))
+                if on:
+                    cr.rectangle(qx + c * cell, qy + r * cell, cell + 0.3, cell + 0.3)
+        cr.fill()
+        # viewfinder corners
+        ar, ag, ab = (1.0, 0.8, 0.0)
+        cr.set_source_rgb(ar, ag, ab)
+        cr.set_line_width(3)
+        m, L = 12, 12
+        for cx, cy, dx, dy in ((qx - m, qy - m, 1, 1), (qx + q + m, qy - m, -1, 1),
+                               (qx - m, qy + q + m, 1, -1), (qx + q + m, qy + q + m, -1, -1)):
+            cr.move_to(cx, cy + dy * L)
+            cr.line_to(cx, cy)
+            cr.line_to(cx + dx * L, cy)
+        cr.stroke()
+        # the scan line sweeps once
+        if 0.25 <= p < 0.6:
+            k = (p - 0.25) / 0.35
+            ly = qy - 4 + k * (q + 8)
+            r_, g_, b_ = self._accent
+            grad_h = 14
+            import cairo
+            g = cairo.LinearGradient(0, ly - grad_h, 0, ly)
+            g.add_color_stop_rgba(0, r_, g_, b_, 0)
+            g.add_color_stop_rgba(1, r_, g_, b_, 0.45)
+            cr.set_source(g)
+            cr.rectangle(qx - 6, ly - grad_h, q + 12, grad_h)
+            cr.fill()
+            cr.set_source_rgb(r_, g_, b_)
+            cr.rectangle(qx - 6, ly - 1, q + 12, 2.5)
+            cr.fill()
+        # the banner drops in
+        if p >= 0.6:
+            k = min(1.0, (p - 0.6) / 0.12)
+            by = sy + 26 - (1 - k) * 30
+            self._rrect(cr, sx + 6, by, sw - 12, 26, 9)
+            cr.set_source_rgba(0.95, 0.95, 0.97, k)
+            cr.fill()
+            cr.set_source_rgba(0.1, 0.1, 0.12, k)
+            cr.select_font_face("Sans", 0, 1)
+            cr.set_font_size(9.5)
+            txt = "Open in Shortcuts"
+            ext = cr.text_extents(txt)
+            cr.move_to(sx + sw / 2 - ext.width / 2 - ext.x_bearing, by + 17)
+            cr.show_text(txt)
+            # a tap on it
+            if p > 0.8:
+                k2 = (p - 0.8) / 0.2
+                cr.set_source_rgba(1, 1, 1, 0.55 * (1 - k2))
+                cr.arc(sx + sw / 2, by + 13, 6 + 16 * k2, 0, 2 * math.pi)
+                cr.fill()
+        # caption under the code
+        cr.set_source_rgba(1, 1, 1, 0.55)
+        cr.select_font_face("Sans", 0, 0)
+        cr.set_font_size(9)
+        txt = "Camera"
+        ext = cr.text_extents(txt)
+        cr.move_to(sx + sw / 2 - ext.width / 2 - ext.x_bearing, sy + shh - 18)
+        cr.show_text(txt)
+        return False
+
+
 class Dropdown(Gtk.MenuButton):
     """A drop-down list: a button with the current choice and a chevron, and
     a popover with one row per choice and a check on the current one. It
@@ -864,8 +1000,13 @@ class SettingsWindow:
             "Scanning it in <b>Clippy Link</b> works too.")
         s2.pack_start(sh["s2text"], False, False, 0)
         sh["qr"] = Gtk.Image()
-        sh["qr"].set_halign(Gtk.Align.CENTER)
-        s2.pack_start(sh["qr"], False, False, 0)
+        qrrow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=28)
+        qrrow.set_halign(Gtk.Align.CENTER)
+        sh["anim"] = ScanAnimation()
+        sh["anim"].set_valign(Gtk.Align.CENTER)
+        qrrow.pack_start(sh["anim"], False, False, 0)
+        qrrow.pack_start(sh["qr"], False, False, 0)
+        s2.pack_start(qrrow, False, False, 0)
         hint = self._text("If the iPhone says it can't find Clippy Link, go back and "
                           "install the shortcuts first.")
         hint.get_style_context().add_class("settings-desc")
@@ -873,10 +1014,29 @@ class SettingsWindow:
         hint.set_halign(Gtk.Align.CENTER)
         s2.pack_start(hint, False, False, 0)
         sh["s2hint"] = hint
+        pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        pill.set_halign(Gtk.Align.CENTER)
+        pill.get_style_context().add_class("status-pill")
+        pill.get_style_context().add_class("pending")
+        sh["dot"] = Gtk.Label(label="●")
+        sh["dot"].get_style_context().add_class("status-dot")
+        pill.pack_start(sh["dot"], False, False, 0)
         sh["status"] = Gtk.Label(label="Waiting for the iPhone…")
         sh["status"].set_line_wrap(True)
-        sh["status"].get_style_context().add_class("settings-desc")
-        s2.pack_start(sh["status"], False, False, 0)
+        pill.pack_start(sh["status"], False, False, 0)
+        sh["pill"] = pill
+        s2.pack_start(pill, False, False, 0)
+
+        def pulse():
+            if self._sheet is not sh:
+                return False
+            ctx = pill.get_style_context()
+            if ctx.has_class("pending"):
+                sh["dot"].set_opacity(0.35 if sh["dot"].get_opacity() > 0.7 else 1.0)
+            else:
+                sh["dot"].set_opacity(1.0)
+            return True
+        GLib.timeout_add(600, pulse)
         sh["copy"] = self._button(
             "Copy link text", self._on_sheet_copy,
             tip="What the QR code holds, for a phone that can't scan it. "
@@ -1068,11 +1228,19 @@ class SettingsWindow:
         sh["backbt"].set_visible(not sh["direct"])
         self._sheet_state()
 
+    def _sheet_pill(self, state, text):
+        """The link status: pending (amber, pulsing), linked (green), problem (red)."""
+        sh = self._sheet
+        ctx = sh["pill"].get_style_context()
+        for c in ("pending", "linked", "problem"):
+            (ctx.add_class if c == state else ctx.remove_class)(c)
+        sh["status"].set_text(text)
+
     def _sheet_state(self):
         """Cancel until the iPhone is linked; then the result and Done."""
         sh = self._sheet
         linked = sh["linked"]
-        for w in (sh["qr"], sh["copy"], sh["s2text"], sh["s2hint"]):
+        for w in (sh["qr"], sh["anim"], sh["copy"], sh["s2text"], sh["s2hint"]):
             w.set_visible(not linked)
         sh["linkedbox"].set_visible(linked)
         sh["back2"].set_visible(not linked and not sh["existing"])
@@ -1168,14 +1336,11 @@ class SettingsWindow:
                 return
             if me.get("linked") and not sh["linked"]:
                 sh["linked"] = True
-                sh["status"].set_markup(
-                    f"<span foreground='{self._DOT_ONLINE}'>●</span>  "
-                    f"<span foreground='{self._DOT_ONLINE}'><b>"
-                    f"{GLib.markup_escape_text(me['name'])} is linked ✓</b></span>")
+                self._sheet_pill("linked", f"{me['name']} is linked ✓")
                 sh["title"].set_text("Linked")
                 self._sheet_state()
             elif not sh["linked"] and me.get("last_problem"):
-                sh["status"].set_text(f"Problem: {me['last_problem']}")
+                self._sheet_pill("problem", f"Problem: {me['last_problem']}")
         if phones:
             state = (f"Listening on {st['host']} ({st['ip']}), port {st['port']}."
                      if st.get("running") else
