@@ -163,7 +163,8 @@ def build_css(dark: bool | None = None) -> str:
 .title {{ color: {c['text']}; font-size: 16px; font-weight: bold; }}
 
 .iconbtn {{
-    background: transparent; border: none; padding: 2px;
+    background: transparent; background-image: none; box-shadow: none; text-shadow: none;
+    border: none; padding: 2px;
     min-width: 28px; min-height: 28px; border-radius: 8px;
     color: {c['dim']};
 }}
@@ -277,7 +278,8 @@ def build_css(dark: bool | None = None) -> str:
 .pin-marker {{ color: #ffd24a; font-size: 11px; margin-left: 2px; }}
 
 .tile-action {{
-    color: {c['dim']}; background: transparent; border: none;
+    color: {c['dim']}; background: transparent; background-image: none; box-shadow: none;
+    text-shadow: none; border: none;
     padding: 0 4px; min-height: 18px; min-width: 18px; font-size: 13px;
 }}
 .tile-action:hover {{ color: {c['text']}; background-color: {c['tile_hover']}; border-radius: 6px; }}

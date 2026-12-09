@@ -490,9 +490,9 @@ class SettingsWindow:
                 recheck=firewall.iphone_block, on_fixed=fw_fixed)
             page.pack_start(card.widget, False, False, 0)
 
-        add_btn = self._button("Add iPhone…", lambda _b: self._open_sheet("s1"),
+        add_btn = self._button("Add iPhone or iPad…", lambda _b: self._open_sheet("s1"),
                                "primary-btn")
-        self._iphone_box = self._card(page, "Your iPhones", add_btn)
+        self._iphone_box = self._card(page, "Your devices", add_btn)
         self._iphone_msg = self._footnote(page)
 
         conn = self._card(page, "Connection")
@@ -673,7 +673,7 @@ class SettingsWindow:
             "Clippy, Triple Tap = Get from Clippy."), False, False, 0)
         linked.pack_start(self._mini_card(
             "Send every copy automatically · optional",
-            "Needs the free Clip app. You can also do this later in iPhone sync "
+            "Needs the free Clip app. You can also do this later in iOS sync "
             "settings.",
             self._button("Set up…", lambda _b: self._sheet_go("s3a"))), False, False, 0)
         sh["linkedbox"] = linked
@@ -856,8 +856,8 @@ class SettingsWindow:
             self._iphone_box.remove(child)
         phones = st.get("phones", [])
         if not phones:
-            self._row(self._iphone_box, "No iPhones yet",
-                      "Click Add iPhone… to link one. It takes a few minutes, once.")
+            self._row(self._iphone_box, "No iPhone or iPad yet",
+                      "Click Add iPhone or iPad… to link one. It takes a few minutes, once.")
         for p in phones:
             self._add(self._iphone_box, self._iphone_row(p))
         self._iphone_box.show_all()
@@ -1204,8 +1204,8 @@ class SettingsWindow:
         syncp = self._page("sync", "Desktop sync", "emblem-synchronizing-symbolic",
                            "Copy on one computer, paste on another.")
         self._build_sync_section(syncp, prefs)
-        iph = self._page("iphone", "iPhone sync", "phone-symbolic",
-                         "Copy on your iPhone and paste here, or the other way round, "
+        iph = self._page("iphone", "iOS sync", "phone-symbolic",
+                         "Copy on your iPhone or iPad and paste here, or the other way round, "
                          "with iOS Shortcuts. Clips travel unencrypted on your local "
                          "network; only devices on it can connect.")
         self._build_iphone_section(iph)

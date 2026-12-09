@@ -1,12 +1,12 @@
 # The Clippy shortcuts: build steps
 
 Status: tested on a real iPhone (French iOS), 2026-12-09. **Most people
-don't build these**: Settings → iPhone sync shows a QR code for each shared
+don't build these**: Settings → iOS sync shows a QR code for each shared
 shortcut (iCloud links, in `clippy/iphone.py`). This page is how they are
 built, to change or rebuild them, plus the tethering tutorial (section 5),
 which is not shared.
 
-**Install (most people):** scan the codes in Settings → iPhone sync, or open
+**Install (most people):** scan the codes in Settings → iOS sync, or open
 these links on the iPhone, in this order:
 
 1. [Clippy Sign](https://www.icloud.com/shortcuts/1af75bc68f714776a6ea4179c26bdef0)
@@ -80,7 +80,7 @@ no input type beyond Text.
 
 ## 2. Clippy Link (run once)
 
-1. **Scan QR or Barcode**. Point it at the code in *Settings → iPhone sync*.
+1. **Scan QR or Barcode**. Point it at the code in *Settings → iOS sync*.
 2. **Get Text from Input**: input = `[QR/Barcode]`. Required: without it the
    next step saves the *picture* of the code (a PNG named link.json; seen on the
    first build) and every value read from it is empty.
@@ -233,7 +233,7 @@ answer.
 ## 6. When something fails
 
 The phone shows one sentence from Clippy; the computer shows the same problem
-in *Settings → iPhone sync* (the iPhone's row) and in `clippy iphone list`.
+in *Settings → iOS sync* (the iPhone's row) and in `clippy iphone list`.
 
 | The phone says | Meaning | Fix |
 |---|---|---|
@@ -249,7 +249,7 @@ in *Settings → iPhone sync* (the iPhone's row) and in `clippy iphone list`.
 | Get from Clippy pastes `clip` or a file name | the result was copied as a file | Branch on **Get Type** before *Copy to Clipboard* (section 4) |
 | a photo arrives as text (its name) | the branch checks text instead of the type | Branch on **Get Type** (section 3) |
 | *Could not connect to the server* right away | wrong address | Safari on the phone: open `<base>/iphone/v1/time`; it must show a number. A space in the port (`47 824`) means the address was built from the number |
-| Nothing, then a timeout | firewall, or the name doesn't resolve | Settings → iPhone sync shows the firewall card if blocked; else use `ip_base` instead of `base` in Clippy Sign step 3 |
+| Nothing, then a timeout | firewall, or the name doesn't resolve | Settings → iOS sync shows the firewall card if blocked; else use `ip_base` instead of `base` in Clippy Sign step 3 |
 | *too large* | over the size limit (Sync tab) | — |
 
 ## Lessons from the first build (2026-12-08/09)
