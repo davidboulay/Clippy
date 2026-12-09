@@ -52,7 +52,7 @@ The protocol these follow is in `docs/iphone-bridge.md` §3.3–3.4.
 ## 1. Clippy Sign (the helper)
 
 Input: the text `METHOD` + `path` glued together, e.g. `GET/iphone/v1/hello`.
-Output: a dictionary with `base` (e.g. `http://clippy-6fb970.local:47824`) and
+Output: a dictionary with `base` (e.g. `http://clippy-a1b2c3.local:47824`) and
 `auth` (the `X-Clippy-Auth` value).
 
 In the shortcut's details (ⓘ): turn **Show in Share Sheet** off. It needs
@@ -62,7 +62,7 @@ no input type beyond Text.
    *Error If Not Found* on.
 2. **Get Dictionary from Input**: input = the file. Rename result → `Link`.
 3. **Get Dictionary Value**: *Value* for key `base` in `[Link]` → rename `Base`.
-   It is the whole address as text, e.g. `http://clippy-6fb970.local:47824`.
+   It is the whole address as text, e.g. `http://clippy-a1b2c3.local:47824`.
    Don't build it from `host` and `port`: Shortcuts formats the number for your
    region, and in French 47824 becomes "47 824", a URL that can't connect.
 4. **Get Dictionary Value**: key `id` in `[Link]` → `Id`.
