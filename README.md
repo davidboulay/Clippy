@@ -239,6 +239,16 @@ instead, since only the `.deb` can be upgraded safely from inside the app.
 
 ## Using the panel
 
+<img src="docs/screenshot-panel-strip.jpg" width="100%" alt="The Clippy panel with example clips: tabs on the left, the search field, type filters All, Text, Images, Videos, PDFs and Files, a counter reading 1–7 of 20, tiles for text, an image and a PDF, and a slim scrollbar under the tiles">
+
+The counter at the top right shows which tiles are on screen out of the tiles in
+the panel ("1–7 of 20"), and the filters next to the search field narrow the
+panel to text, images, videos, PDFs or other files. Point at a tile to pin it
+(☆) or delete it (×). Clippy asks before it deletes a clip: Return deletes,
+Esc cancels.
+
+<img src="docs/screenshot-delete.jpg" width="500" alt="A small pop-up above a tile asks Delete this clip? It will be removed from your history, with Cancel and Delete buttons">
+
 | Action | Linux | macOS |
 |---|---|---|
 | Open / close the panel | your shortcut (see [above](#desktop-integration--shortcut-tray-theme)) | <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>V</kbd> |
@@ -314,8 +324,16 @@ Continuity already does it. Clippy's sync is for everyone else.
 3. On the other: **Enter code** (Linux CLI: `clippy pair <code>`, or
    `clippy pair <code> <ip>` if multicast is blocked).
 
-That's it — the macOS *Device sync* pane and `clippy peers` list paired devices,
-and either side can **unpair** later (which clears the pairing on both).
+That's it — the Linux *Desktop sync* page, the macOS *Device sync* pane and
+`clippy peers` list paired devices, and either side can **unpair** later (which
+clears the pairing on both).
+
+**Rename** gives a paired device a nickname that only this computer sees. It is
+never sent to the other device and stays across re-pairs. The device's own name
+still shows in small text under the nickname, and clearing the nickname brings
+the own name back.
+
+<img src="docs/screenshot-sync-devices.png" width="600" alt="Clippy settings, Desktop sync page: sync on, a pairing code button, and two paired devices with Rename and Unpair buttons. The first is called Studio Mac, with its own name MacBook-Pro-14 under it">
 
 **A firewall will break this in one direction only.** Delivery is sender-driven:
 a peer opens a TCP connection to port **47823** on the receiving device for
@@ -472,10 +490,17 @@ What a report contains:
 - how many clips are in history by type, and how many times the panel was
   opened and a clip pasted from it since the last report.
 
+<img src="docs/screenshot-privacy.png" width="600" alt="Clippy settings, About page: the Privacy card with the Share anonymous usage stats switch turned on">
+
 It never contains clipboard content, file names, device or host names, or
 anything you type. Run `clippy stats show` to print the exact report. When you
 turn stats off, Clippy deletes the install id and the pending counts, so turning
 them on again later starts as a new install.
+
+When you turn the switch off, Clippy first says what the stats are and why they
+help, and offers to open GitHub for feedback instead:
+
+<img src="docs/screenshot-stats-off.png" width="480" alt="The Turn off usage stats? dialog: the stats are anonymous and only about usage, with the buttons Turn off and give feedback, Turn off, and Keep sharing">
 
 ## When a clip won't paste
 
