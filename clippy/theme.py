@@ -172,6 +172,16 @@ def build_css(dark: bool | None = None) -> str:
 .iconbtn:hover {{ background-color: {c['tile_hover']}; color: {c['text']}; }}
 .iconbtn.active {{ background-color: {c['accent_soft']}; color: {c['text']}; }}
 
+/* The panel's pop-ups (delete question, filters, tab picker) carry their
+   own colours: left to the system GTK theme, a light theme put the panel's
+   light text on a white box. */
+popover.filter-popover {{
+    background-color: {c['bg_solid']}; border: 1px solid {c['border']}; border-radius: 10px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); color: {c['text']};
+}}
+popover.filter-popover .hint-text {{ color: {c['dim']}; }}
+popover.filter-popover .action-label {{ color: {c['text']}; font-size: 13px; }}
+
 /* Type-filter popover rows: flat menu items with a hover highlight. */
 .filter-row {{
     background: transparent; border: none; box-shadow: none;
@@ -213,7 +223,8 @@ def build_css(dark: bool | None = None) -> str:
 }}
 .action-label {{ color: {c['dim']}; font-size: 11px; font-weight: bold; margin-right: 4px; }}
 .action-btn {{
-    background-color: {c['field']}; color: {c['text']};
+    background-color: {c['field']}; background-image: none; box-shadow: none;
+    text-shadow: none; color: {c['text']};
     border: 1px solid {c['border']}; border-radius: 7px; padding: 2px 10px;
     font-size: 12px;
 }}
