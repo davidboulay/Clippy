@@ -42,6 +42,11 @@ def _start_watcher() -> Optional[subprocess.Popen]:
     root = str(config.PROJECT_ROOT)
     existing = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = root + (os.pathsep + existing if existing else "")
+    # wl-paste reports the clip already on the clipboard as soon as it starts;
+    # keep that first report silent (see capture.QUIET_ENV).
+    import time
+    from .capture import QUIET_ENV
+    env[QUIET_ENV] = str(time.time() + 5)
     try:
         return subprocess.Popen(
             ["wl-paste", "--watch", sys.executable, "-m", "clippy", "_store"],
@@ -50,6 +55,35 @@ def _start_watcher() -> Optional[subprocess.Popen]:
     except OSError as exc:
         print(f"clippy: failed to start clipboard watcher: {exc}", file=sys.stderr)
         return None
+
+
+# Left by the old daemon just before an update restarts it, so the new one can
+# open the panel once: a visible sign that Clippy is back. Only a fresh marker
+# counts, so a failed restart doesn't pop the panel open at some later login.
+_UPDATED_MARKER = config.DATA_DIR / ".just_updated"
+_UPDATED_MARKER_MAX_AGE = 120   # seconds
+
+
+def _mark_updated() -> None:
+    try:
+        config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        _UPDATED_MARKER.write_text("")
+    except OSError:
+        pass
+
+
+def _take_updated_marker() -> bool:
+    """True once after an in-app update restart; removes the marker."""
+    import time
+    try:
+        age = time.time() - _UPDATED_MARKER.stat().st_mtime
+    except OSError:
+        return False
+    try:
+        _UPDATED_MARKER.unlink()
+    except OSError:
+        pass
+    return 0 <= age < _UPDATED_MARKER_MAX_AGE
 
 
 _WATCHER_CHECK_SECONDS = 10
@@ -214,6 +248,7 @@ class AppController:
         for this process to exit, so the IPC socket is free when it binds."""
         from gi.repository import GLib
 
+        _mark_updated()
         exe = shutil.which("clippy") or "/usr/bin/clippy"
         # Start once this process is really gone: a fixed delay was too short
         # when shutting down took longer, and the replacement then found the
@@ -653,7 +688,7 @@ def run_daemon() -> int:
 
     # Capture whatever is already on the clipboard, then enforce retention.
     def _startup_work():
-        eid = capture_current()
+        eid = capture_current(quiet=True)   # already on the clipboard: no copy sound
         # Mirror it too, don't just record it. A restart leaves the X11 selection
         # with no owner (the previous helper died with the old process), and
         # `wl-paste --watch` only reports *changes* — so without this the clip
@@ -671,6 +706,11 @@ def run_daemon() -> int:
         storage_apply_retention_safe()
     threading.Thread(target=_startup_work, daemon=True).start()
 
+    # Back from an in-app update: open the panel once, so the user sees that
+    # Clippy is running again (and on the new version).
+    if _take_updated_marker():
+        GLib.timeout_add_seconds(2, lambda: (controller.open_panel(), False)[1])
+
     # Periodic retention sweep.
     GLib.timeout_add_seconds(
         _RETENTION_INTERVAL_SECONDS, lambda: (storage_apply_retention_safe(), True)[1]
@@ -686,6 +726,13 @@ def run_daemon() -> int:
     # A shortcut capture cut short by a quit or crash can leave the desktop's
     # global shortcuts suspended (Plasma); lift that on the way in and out.
     _recover_capture()
+    # A plain SIGTERM (kill, or a service manager stopping only this process)
+    # would end Python before the cleanup below runs, leaving the wl-paste
+    # watcher behind; the next daemon then adds a second one and every copy
+    # is stored twice. Quit through the main loop instead.
+    import signal
+    GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGTERM,
+                         lambda: (Gtk.main_quit(), False)[1])
     print("clippy: daemon started.")
     try:
         Gtk.main()
