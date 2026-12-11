@@ -96,5 +96,8 @@ jobs:
       - name: Anonymous usage stats (opt-out, payload, once a day)
         run: PYTHONPATH=. python scripts/telemetry_test.py
 
+      - name: Update now (apt and pacman installs)
+        run: PYTHONPATH=. python scripts/updates_test.py
+
       - name: Local nicknames for paired devices
         run: PYTHONPATH=. python scripts/peer_names_test.py

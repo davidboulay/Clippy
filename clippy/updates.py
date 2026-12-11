@@ -32,6 +32,7 @@ class UpdateResult:
     error: Optional[str] = None    # human-readable reason the check failed
     deb_url: Optional[str] = None  # direct .deb download, if the release has one
     dmg_url: Optional[str] = None  # direct .dmg download (macOS), if present
+    pkg_url: Optional[str] = None  # direct Arch package (.pkg.tar.zst), if present
 
 
 def _parse(version: str) -> Tuple[int, ...]:
@@ -88,7 +89,13 @@ def check(timeout: float = 8.0) -> UpdateResult:
          if str(a.get("name", "")).endswith(".dmg")),
         None,
     )
-    return UpdateResult(latest, url, available, deb_url=deb_url, dmg_url=dmg_url)
+    pkg_url = next(
+        (a.get("browser_download_url") for a in assets
+         if str(a.get("name", "")).endswith(".pkg.tar.zst")),
+        None,
+    )
+    return UpdateResult(latest, url, available, deb_url=deb_url, dmg_url=dmg_url,
+                        pkg_url=pkg_url)
 
 
 def auto_check(min_interval: float = 24 * 3600) -> Optional[UpdateResult]:
@@ -122,8 +129,10 @@ def auto_check(min_interval: float = 24 * 3600) -> Optional[UpdateResult]:
 # databases), and a Flatpak or source checkout updates by its own route.
 _INSTALL_SOURCE = None
 
+# Shown when Clippy can't install the update itself. pacman's is in
+# manual_update_hint: no repository carries Clippy, so `pacman -Syu` can't
+# find it, and the hint points at the release's Arch package instead.
 _UPDATE_HINTS = {
-    "pacman": "Update with your package manager:  sudo pacman -Syu clippy",
     "flatpak": "Update with:  flatpak update io.github.davidboulay.Clippy",
     "source": "Update with:  git pull && ./scripts/install.sh",
 }
@@ -161,13 +170,46 @@ def _detect_install_source() -> str:
 
 
 def self_install_supported() -> bool:
-    """Whether 'Update now' can actually install the new version itself."""
-    return install_source() == "deb"
+    """Whether 'Update now' can install the new version itself: a .deb through
+    apt, or an Arch package through pacman, both behind a PolicyKit dialog."""
+    return install_source() in ("deb", "pacman") and shutil.which("pkexec") is not None
+
+
+def install_url(result) -> Optional[str]:
+    """The release file 'Update now' installs on this machine, or None when
+    there is nothing it can install (a source checkout, a Flatpak, a release
+    without the matching file, or no pkexec)."""
+    if not self_install_supported():
+        return None
+    if install_source() == "deb":
+        return getattr(result, "deb_url", None)
+    return getattr(result, "pkg_url", None)
 
 
 def manual_update_hint() -> str:
     """What to tell the user to run, when we can't do it for them."""
+    if install_source() == "pacman":
+        return ("Download the Arch package (.pkg.tar.zst) from the release page, "
+                "then:  sudo pacman -U <file>")
     return _UPDATE_HINTS.get(install_source(), "")
+
+
+def download_update(url: str, timeout: float = 300.0) -> str:
+    """Download the file install_url() chose to a temp file; return its path."""
+    for suffix in (".pkg.tar.zst", ".deb", ".dmg"):
+        if url.endswith(suffix):
+            return _download(url, suffix, timeout)
+    raise ValueError("not an update file Clippy can install")
+
+
+def install_update(path: str, timeout: float = 300.0) -> Tuple[bool, str]:
+    """Install a downloaded update with the system's package manager, behind a
+    PolicyKit password dialog. Returns (success, message). Never raises."""
+    if path.endswith(".deb"):
+        return install_deb(path, timeout)
+    if path.endswith(".pkg.tar.zst"):
+        return install_pkg(path, timeout)
+    return False, "not an update file Clippy can install"
 
 
 def download_deb(deb_url: str, timeout: float = 180.0) -> str:
@@ -211,6 +253,29 @@ def install_deb(path: str, timeout: float = 300.0) -> Tuple[bool, str]:
         return False, "Authentication cancelled"
     detail = (proc.stderr or proc.stdout or "").strip().splitlines()
     return False, (detail[-1] if detail else f"apt-get exited {proc.returncode}")
+
+
+def install_pkg(path: str, timeout: float = 300.0) -> Tuple[bool, str]:
+    """Install an Arch package as root via PolicyKit (pkexec shows a password
+    dialog). It has the same name as the AUR package, so pacman upgrades the
+    AUR install in place. Returns (success, message). Never raises."""
+    if shutil.which("pkexec") is None:
+        return False, "pkexec (PolicyKit) is not available"
+    if not os.path.isfile(path):
+        return False, "downloaded file is missing"
+    try:
+        proc = subprocess.run(
+            ["pkexec", "pacman", "-U", "--noconfirm", path],
+            capture_output=True, text=True, timeout=timeout,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, str(exc)
+    if proc.returncode == 0:
+        return True, "installed"
+    if proc.returncode in (126, 127):
+        return False, "Authentication cancelled"
+    detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+    return False, (detail[-1] if detail else f"pacman exited {proc.returncode}")
 
 
 def _notify_has_actions() -> bool:
@@ -259,9 +324,8 @@ def notify(result, on_update=None) -> None:
     title = f"{APP_NAME} {latest} is available"
     body = f"You have {__version__}."
     can_update = (
-        bool(getattr(result, "deb_url", None))
+        bool(install_url(result))
         and on_update is not None
-        and self_install_supported()
     )
 
     if _notify_has_actions():
