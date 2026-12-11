@@ -215,9 +215,18 @@ class AppController:
         from gi.repository import GLib
 
         exe = shutil.which("clippy") or "/usr/bin/clippy"
+        relaunch = ["sh", "-c", f"sleep 1.5; exec '{exe}' daemon"]
+        # Under a systemd user unit (the XDG autostart service, or a launcher's
+        # app-*.service), a child stays in that unit's cgroup, and systemd
+        # kills it the moment this process exits and the unit stops: the new
+        # daemon started and died in the same second. A unit of its own,
+        # through systemd-run, outlives this one.
+        if os.environ.get("INVOCATION_ID") and shutil.which("systemd-run"):
+            relaunch = ["systemd-run", "--user", "--quiet", "--collect",
+                        "--description=Clippy", "--"] + relaunch
         try:
             subprocess.Popen(
-                ["sh", "-c", f"sleep 1.5; exec '{exe}' daemon"],
+                relaunch,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
