@@ -166,7 +166,7 @@ class SettingsController(NSObject):
         return self
 
     def _build(self):
-        W, H = 440, 624
+        W, H = 440, 650
         style = (NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                  | NSWindowStyleMaskMiniaturizable)
         win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -204,6 +204,15 @@ class SettingsController(NSObject):
                                  bool(settings.get("auto_check_updates")),
                                  self, b"toggleAuto:")
         view.addSubview_(self.auto_cb)
+
+        y -= 26
+        self.stats_cb = _checkbox("Share anonymous usage stats", 20, y, 360, 20,
+                                  bool(settings.get("usage_stats")),
+                                  self, b"toggleStats:")
+        self.stats_cb.setToolTip_(
+            "Once a day: app version, macOS version and which features are on. "
+            "Never clipboard content or names. Run `clippy stats show` to see it.")
+        view.addSubview_(self.stats_cb)
 
         y -= 44
         view.addSubview_(_label("Device sync", 20, y, 100, 20, bold=True, size=13))
@@ -399,11 +408,24 @@ class SettingsController(NSObject):
                 text = p["name"] + (f"   ·  {ago}s ago" if ago is not None else "")
             else:
                 text = p["name"] + "  ·  offline"
-            lbl = _label(text, 20, ry + 3, bw - 116, 18, size=12)
+            room = 116 if kind == "stale" else 204   # Unpair + Rename
+            lbl = _label(text, 20, ry + 3, bw - room, 18, size=12)
             lbl.sizeToFit()
+            if lbl.frame().size.width > bw - room:
+                f = lbl.frame()
+                lbl.setFrame_(NSMakeRect(f.origin.x, f.origin.y, bw - room, f.size.height))
             box.addSubview_(lbl)
             btn_title = "Remove" if kind == "stale" else "Unpair"
-            bx = min(20 + lbl.frame().size.width + 10, bw - 88)
+            bx = min(20 + lbl.frame().size.width + 10, bw - room + 28)
+            if kind == "peer":
+                rb = _button("Rename", bx, ry, 84, 26, self, b"renameClicked:")
+                rb.setFont_(NSFont.systemFontOfSize_(11))
+                rb.setIdentifier_(str(p["id"]))
+                own = p.get("device_name")
+                rb.setToolTip_((f"It calls itself “{own}”. " if own and own != p["name"] else "")
+                               + "Give it a name only this Mac sees.")
+                box.addSubview_(rb)
+                bx += 88
             btn = _button(btn_title, bx, ry, 84, 26, self,
                           b"removeStaleClicked:" if kind == "stale"
                           else b"unpairClicked:")
@@ -418,6 +440,40 @@ class SettingsController(NSObject):
         if pid:
             try:
                 self.engine.forget_stale(pid)
+            except Exception:
+                pass
+            self.refreshPeers()
+
+    def renameClicked_(self, sender):
+        from AppKit import NSAlert, NSTextField
+        if not self.engine:
+            return
+        pid = str(sender.identifier() or "")
+        peer = None
+        try:
+            peer = next((p for p in self.engine.status().get("peers", [])
+                         if str(p["id"]) == pid), None)
+        except Exception:
+            pass
+        if peer is None:
+            return
+        own = peer.get("device_name") or peer["name"]
+        alert = NSAlert.alloc().init()
+        alert.setMessageText_("Rename this device")
+        alert.setInformativeText_(
+            f"It calls itself “{own}”. The name you choose shows only on this "
+            "Mac. Leave it empty to use the device's own name again.")
+        field = NSTextField.alloc().initWithFrame_(NSMakeRect(0, 0, 260, 24))
+        field.setPlaceholderString_(own)
+        if peer["name"] != own:
+            field.setStringValue_(peer["name"])
+        alert.setAccessoryView_(field)
+        alert.addButtonWithTitle_("Save")      # 1000, Return
+        alert.addButtonWithTitle_("Cancel")
+        alert.window().setInitialFirstResponder_(field)
+        if alert.runModal() == 1000:
+            try:
+                self.engine.rename_peer(pid, str(field.stringValue() or ""))
             except Exception:
                 pass
             self.refreshPeers()
@@ -596,6 +652,29 @@ class SettingsController(NSObject):
 
     def toggleAuto_(self, sender):
         settings.set_value("auto_check_updates", bool(self.auto_cb.state()))
+
+    def toggleStats_(self, sender):
+        from AppKit import NSAlert
+        from . import telemetry
+        if self.stats_cb.state():
+            telemetry.set_enabled(True)
+            return
+        alert = NSAlert.alloc().init()
+        alert.setMessageText_(telemetry.OFF_TITLE)
+        alert.setInformativeText_(telemetry.OFF_MESSAGE)
+        ic = _alert_icon("chart.bar.xaxis", NSColor.systemBlueColor())
+        if ic is not None:
+            alert.setIcon_(ic)
+        alert.addButtonWithTitle_(telemetry.OFF_KEEP)       # 1000, Return
+        alert.addButtonWithTitle_(telemetry.OFF_TURN_OFF)   # 1001
+        alert.addButtonWithTitle_(telemetry.OFF_FEEDBACK)   # 1002
+        resp = alert.runModal()
+        if resp not in (1001, 1002):
+            self.stats_cb.setState_(1)     # kept: tick the box again
+            return
+        telemetry.set_enabled(False)
+        if resp == 1002:
+            self._open_url(telemetry.FEEDBACK_URL)
 
     def showCode_(self, sender):
         if not self.engine:

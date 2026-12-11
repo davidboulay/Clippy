@@ -322,6 +322,26 @@ scrollbar.horizontal slider {{ min-width: 32px; }}
 scrollbar slider:hover {{ background-color: {c['text']}; }}
 scrollbar slider:active {{ background-color: {c['accent']}; }}
 
+/* The tile strip's own scrollbar: a slim accent pill on a soft track, in its
+   own row under the tiles (not an overlay, which covered their bottom edge),
+   inset to line up with the header. */
+.strip scrollbar.horizontal {{ margin: 0 22px 6px 22px; padding: 0; }}
+.strip scrollbar.horizontal trough {{
+    background-color: {c['tile']};
+    border-radius: 999px;
+    min-height: 6px;
+    margin: 0;
+}}
+.strip scrollbar.horizontal slider {{
+    background-color: alpha({c['accent']}, 0.55);
+    border: none;
+    border-radius: 999px;
+    min-height: 6px;
+    min-width: 48px;
+}}
+.strip scrollbar.horizontal slider:hover {{ background-color: alpha({c['accent']}, 0.8); }}
+.strip scrollbar.horizontal slider:active {{ background-color: {c['accent']}; }}
+
 /* ---- settings window: sidebar + pages of grouped cards ---- */
 .settings-body {{ background-color: {c['bg']}; }}
 .sidebar-pane {{

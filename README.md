@@ -432,18 +432,20 @@ the panel directly.
 
 ## Configuration & data
 
-Everything stays local under `~/.local/share/clippy` (Linux) / the app's data
-dir (macOS):
+Your clipboard stays local under `~/.local/share/clippy` (Linux) / the app's
+data dir (macOS):
 
 - `history.db` — SQLite history (text + rich html inline)
 - `images/`, `files/`, `received/`, `thumbs/` — copied images, file payloads,
   files received from peers, and cached previews
 - `identity.key` (`0600`) + `peers.json` — sync identity key and trusted devices
+- `peer-names.json` — names you gave paired devices (only this device sees them)
 - `copy.wav` — synthesized copy sound
 
 - `tabs.json`, `device-id`, `sync.log` — custom tabs, this device's stable id,
   and a log of sync deliveries
 - `debug.log` — only written when diagnostics are switched on (see below)
+- `usage.json` — panel-open and paste counts waiting for the next usage report
 
 Preferences live in `settings.json` (Linux: `~/.config/clippy/`), edited via the
 Settings window. Fixed limits/geometry are in `clippy/config.py`. On Linux,
@@ -451,6 +453,29 @@ Settings window. Fixed limits/geometry are in `clippy/config.py`. On Linux,
 backup the first time it edits COSMIC's shortcuts, and on Hyprland it confines
 itself to a marked block, so removing the shortcut leaves the rest of your
 config byte-identical.
+
+## Anonymous usage stats
+
+Clippy sends a small anonymous report once a day to Google Analytics, so we can
+see which platforms, desktops and features people use. It is **on by default**
+and you can turn it off at any time: **Settings → About → Privacy** on Linux,
+**Share anonymous usage stats** in the macOS Settings window, or
+`clippy stats off`. Setting `CLIPPY_NO_TELEMETRY=1` or `DO_NOT_TRACK=1` also
+turns it off.
+
+What a report contains:
+
+- a random install id made only for these stats (not the sync device id);
+- app version, platform, OS version, desktop and how Clippy was installed;
+- which features are on (sync, sound, plain text, retention, theme) and how many
+  paired devices, iPhones and custom tabs you have;
+- how many clips are in history by type, and how many times the panel was
+  opened and a clip pasted from it since the last report.
+
+It never contains clipboard content, file names, device or host names, or
+anything you type. Run `clippy stats show` to print the exact report. When you
+turn stats off, Clippy deletes the install id and the pending counts, so turning
+them on again later starts as a new install.
 
 ## When a clip won't paste
 
@@ -545,6 +570,7 @@ clippy/
   progress.py        sender transfer-progress window (large media)
   storage.py         SQLite history (+ html column, files, time retention)
   settings.py        JSON preferences
+  telemetry.py       anonymous daily usage report (opt-out)
   theme.py           desktop light/dark + palette → generated GTK CSS
   sound.py           synthesize + play the copy sound
   setup.py           autostart, icons, app entry + shortcut dispatch
