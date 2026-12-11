@@ -146,9 +146,25 @@ _SHEET_MIMES = clip_types.SHEET_MIMES
 _entry_type_key = clip_types.type_key
 
 
+def _is_dark():
+    """True when the panel is drawn in Dark Mode. The panel rebuilds its tiles
+    on every appearance flip (ClippyEffectView), so reading this at build time
+    is enough."""
+    try:
+        from AppKit import NSApp
+        ap = NSApp.effectiveAppearance()
+        best = ap.bestMatchFromAppearancesWithNames_(["NSAppearanceNameAqua",
+                                                      "NSAppearanceNameDarkAqua"])
+        return str(best) == "NSAppearanceNameDarkAqua"
+    except Exception:
+        return False
+
+
 def _key_color(key):
     return {
-        "text": _color_from_hex("#1E40AF"),       # deep blue
+        # deep blue on light; a lighter blue in Dark Mode, where the deep one
+        # all but disappears on the dark card
+        "text": _color_from_hex("#7AA7FF" if _is_dark() else "#1E40AF"),
         "image": NSColor.systemTealColor(),
         "video": NSColor.systemPinkColor(),
         "audio": NSColor.systemPurpleColor(),
@@ -472,10 +488,44 @@ def _label(text, size, color, align=_NS_LEFT, bold=False):
     return lbl
 
 
-def _hide_alert_icon(alert):
-    """Hide the app icon on an NSAlert (we don't want the Python/app icon)."""
+_alert_icon_cache = []
+
+
+def _clippy_icon():
+    """Clippy's own icon: the app bundle's when running as Clippy.app, else the
+    .icns / PNG shipped in the source tree. None if none can be loaded."""
+    if _alert_icon_cache:
+        return _alert_icon_cache[0]
+    img = None
     try:
-        alert.setIcon_(NSImage.alloc().initWithSize_(NSMakeSize(1, 1)))
+        from AppKit import NSApp, NSBundle
+        if NSBundle.mainBundle().objectForInfoDictionaryKey_("CFBundleIconFile"):
+            img = NSApp.applicationIconImage()
+    except Exception:
+        img = None
+    if img is None:
+        here = os.path.dirname(os.path.abspath(__file__))
+        for path in (os.path.join(here, "..", "packaging", "macos", "clippy.icns"),
+                     str(getattr(config, "BUNDLED_ICON", ""))):
+            try:
+                if path and os.path.exists(path):
+                    cand = NSImage.alloc().initWithContentsOfFile_(path)
+                    if cand is not None and cand.isValid():
+                        img = cand
+                        break
+            except Exception:
+                pass
+    _alert_icon_cache.append(img)
+    return img
+
+
+def _hide_alert_icon(alert):
+    """Put Clippy's icon on an NSAlert. Without one, macOS shows Python's icon
+    (from source) or leaves the icon slot as an empty gap."""
+    try:
+        icon = _clippy_icon()
+        if icon is not None:
+            alert.setIcon_(icon)
     except Exception:
         pass
 
@@ -552,7 +602,7 @@ def _make_tile(entry):
         right -= 22
 
     if entry.has_formatting:
-        rich = _attr_label("RICH", 8, NSColor.tertiaryLabelColor(), bold=True, tracking=0.5)
+        rich = _attr_label("RICH", 8, NSColor.secondaryLabelColor(), bold=True, tracking=0.5)
         rich.setFrame_(NSMakeRect(right - 30, hy + (hh - 12) / 2, 30, 12))
         tile.addSubview_(rich)
         right -= 34
@@ -576,7 +626,7 @@ def _make_tile(entry):
         from AppKit import NSLineBreakByTruncatingMiddle
         footer.setLineBreakMode_(NSLineBreakByTruncatingMiddle)  # keep the extension
     else:
-        footer = _label(_meta_text(entry), 10, NSColor.tertiaryLabelColor())
+        footer = _label(_meta_text(entry), 10, NSColor.secondaryLabelColor())
     footer.setFrame_(NSMakeRect(_TILE_PAD + 2, _TILE_PAD - 2, w - 2 * _TILE_PAD - 2, 14))
     tile.addSubview_(footer)
 
@@ -674,7 +724,7 @@ class ClippyScroller(NSScroller):
         inset = NSMakeRect(rect.origin.x + 1, rect.origin.y + 4,
                            rect.size.width - 2, max(3.0, rect.size.height - 8))
         r = inset.size.height / 2.0
-        NSColor.secondaryLabelColor().colorWithAlphaComponent_(0.55).set()
+        NSColor.controlAccentColor().colorWithAlphaComponent_(0.7).set()
         NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(inset, r, r).fill()
 
 
@@ -799,6 +849,22 @@ class _ColorBox(NSView):
         self.layer().setBackgroundColor_(self._ns.CGColor())
 
 
+def _tile_border(tile, selected):
+    """Accent ring on the selected card; a faint hairline on the others so each
+    card keeps a clear edge (especially in Dark Mode)."""
+    lay = tile.layer()
+    if lay is None:
+        return
+    if selected:
+        lay.setBorderWidth_(2.5)
+        lay.setBorderColor_(NSColor.controlAccentColor().CGColor())
+    else:
+        lay.setBorderWidth_(1.0)
+        edge = (NSColor.colorWithWhite_alpha_(1.0, 0.12) if _is_dark()
+                else NSColor.colorWithWhite_alpha_(0.0, 0.08))
+        lay.setBorderColor_(edge.CGColor())
+
+
 class TileView(NSView):
     """One history entry's card. The whole card is a single click target
     (subviews don't intercept); clicking loads the entry onto the clipboard."""
@@ -808,11 +874,16 @@ class TileView(NSView):
 
     def updateLayer(self):               # noqa: N802 — re-resolves the card fill in
         lay = self.layer()               # the *current* appearance (fixes dark/light)
-        lay.setCornerRadius_(10.0)
+        lay.setCornerRadius_(12.0)
         lay.setMasksToBounds_(True)
-        lay.setBackgroundColor_(
-            NSColor.controlBackgroundColor().colorWithAlphaComponent_(0.92).CGColor())
-        # border is owned by _set_selection (accent when selected, else none)
+        if _is_dark():
+            # a lifted surface over the panel's blur, so cards stand apart
+            # from the background instead of melting into it
+            fill = NSColor.colorWithWhite_alpha_(1.0, 0.085)
+        else:
+            fill = NSColor.controlBackgroundColor().colorWithAlphaComponent_(0.92)
+        lay.setBackgroundColor_(fill.CGColor())
+        _tile_border(self, getattr(self, "_selected", False))
 
     def hitTest_(self, point):          # noqa: N802 — collapse hits to the card,
         hit = objc.super(TileView, self).hitTest_(point)   # except the action buttons
@@ -1010,6 +1081,7 @@ class PanelController(NSObject):
         search = NSSearchField.alloc().initWithFrame_(
             NSMakeRect(search_x, row_y, search_w, sh))
         search.setFont_(NSFont.systemFontOfSize_(13))
+        search.setFocusRingType_(1)            # NSFocusRingTypeNone: no thick blue frame
         search.setDelegate_(self)
         search.setAutoresizingMask_(2 | 8)     # width-flexible, pinned to top
         ve.addSubview_(search)
@@ -1242,16 +1314,9 @@ class PanelController(NSObject):
             return
         idx = max(0, min(int(idx), len(self._tiles) - 1))
         self._sel = idx
-        accent = NSColor.controlAccentColor().CGColor()
         for i, t in enumerate(self._tiles):
-            lay = t.layer()
-            if lay is None:
-                continue
-            if i == idx:
-                lay.setBorderWidth_(2.5)
-                lay.setBorderColor_(accent)
-            else:
-                lay.setBorderWidth_(0.0)
+            t._selected = (i == idx)
+            _tile_border(t, t._selected)
         try:
             t = self._tiles[idx]
             t.scrollRectToVisible_(t.bounds())
