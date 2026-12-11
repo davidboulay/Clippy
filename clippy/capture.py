@@ -18,6 +18,21 @@ from . import clipboard, config, debuglog, richtext, settings, sound, storage
 _SOUND_STATE = config.DATA_DIR / ".last_sound"
 _SOUND_DEBOUNCE = 1.5  # seconds
 
+# When the clipboard watcher starts, wl-paste --watch reports whatever is
+# already on the clipboard, and the daemon captures it too. That is not a new
+# copy, so it must not sound like one: the daemon sets this variable (an epoch
+# time) on the watcher, and captures before it stay silent.
+QUIET_ENV = "CLIPPY_QUIET_UNTIL"
+
+
+def _starting_up() -> bool:
+    import os
+    import time
+    try:
+        return time.time() < float(os.environ.get(QUIET_ENV, "0"))
+    except ValueError:
+        return False
+
 # Files stored from a single multi-file copy. A bound, not a preference: a
 # "select all" in a big folder would otherwise hash every file inline, inside
 # the watcher hook that blocks the next capture.
@@ -180,7 +195,7 @@ def _is_own_staging(path: str) -> bool:
         return False
 
 
-def capture_current():
+def capture_current(quiet: bool = False):
     """Snapshot the current clipboard into history.
 
     Returns the new entry's id (int) if something was stored, else None — the
@@ -282,7 +297,8 @@ def capture_current():
 
     if new_id is not None:
         prefs = settings.load()
-        if prefs.get("sound_on_copy") and _should_play_sound(new_id):
+        if (prefs.get("sound_on_copy") and not quiet and not _starting_up()
+                and _should_play_sound(new_id)):
             sound.play()
         storage.apply_retention()
     return new_id
