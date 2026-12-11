@@ -1,0 +1,42 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Architectures: all
+Codename: stable
+Components: main
+Date: Fri, 11 Dec 2026 17:29:13 +0000
+Label: Clippy
+Origin: Clippy
+Suite: stable
+MD5Sum:
+ 3e22b8f89254ad07a0c396096f6c0add            56072 Packages
+ 8826a93caca168ab4688cb40d13bea8d             6745 Packages.gz
+ b279a7cfc568758ded1d6405de2de820              134 Release
+SHA1:
+ f4a0c9fd2f2a857405dfa4ee6a5c2377df2068e7            56072 Packages
+ 3aff384e9144e91887b10a59ac3fc5db4c9542d5             6745 Packages.gz
+ 30c8cfe7260b502eaddc4a97145c442e407b80d5              134 Release
+SHA256:
+ 9525f692ae66cd145ed7be26401fd00a9c24e3ddb08807bcef0b4b64b6300381            56072 Packages
+ 3b2d18c79a3e6ab1319cc7937bf29fdd929c736123e3554c7ac6ced70869263b             6745 Packages.gz
+ 26fb31766a18a7c10a0c1a646c672bd3144a0af3df8bf1fde77e21c88a37b39f              134 Release
+SHA512:
+ 1a6ad872900c2d8d85c299a10b42e9d20dc0df9f9073f551b0530c6d065c621f5e93d23b4e598fcd622a84d8bc953765f9bbecdb3f38fbc352c7fccd623e12a1            56072 Packages
+ 052cd57846db2ad294c027d005337347a8f49f3fc2dae1c3307f2b8929b2c3f2a210fa369823d7bf95284652bb3764f06d30c5b81ab93877216a738bbf33ba8c             6745 Packages.gz
+ 7ee6be36ebb0939f75850c7f5e637bbc23132f641af6a3a76b71d2901367b9356b8dd6f796d7d03997ef6cd3ecb8eafe5c75368b32ed33558df0f866e81286eb              134 Release
+-----BEGIN PGP SIGNATURE-----
+
+iQIzBAEBCgAdFiEESglAzrIoQzoqsiBrOyybPqXOJnEFAmscMukACgkQOyybPqXO
+JnF5hg/7B3JZQPOP/wwgpdzSq2ldno32gwPEsvQzrTNyiVdz2qyqctKx26zuMIPR
+K08MZiNcHB7sPTG8zSeXYoKCRlaccTQK5UUogAExbmh61AUp8zi+qzhJrjTqJyRW
+JvZhvu4wMFHT4Qb7uFZ7keMy+igcGjaWWgrJye5SUUNeJ9Lj1c6AmURyXqg32RDr
+/RKJNFPwoMn5slay9ZP6uYtIg4WGL9gVhjWbGoAbscrXDsG7Kk2xykZBb5ZE6NSA
+Bpu1fXaTadtNj5Km08FuzpMfYJoTiGHEvuB8vnoAvgih2U7KWJa2hIgHIjRwUlrW
+eND5g6zggSQnmhel1kKK8ZwO0M4ik4tlqiwy1AvTUfm3LrmJF/T0/E3e0rKMqUU6
+8ec8t1q++dAyw5cJDXgDU78/fUjiX3j00398zpN30sGA9PiJvc6wpjMQosTyhZLO
+gZCazorA9mqnVoWldBkTQqLNSqrljR8kmlRi2YZKcq8D1avfkOp+yNEInwawAUo0
+pKw8eED7HYN0JZrBf7F44XxfvroScTgWqTsWKnkmcgS7xNlTofSU7gJctvPF5Aiz
+pk7GhdWmm5KCN8CtXCi1EqCEJU9VbZ/MWu+VXeqCae+CEvnOu1+fmf6RNCWPsiF0
+YspIuC18/+WOLkVPRsxATGt6qt1Fn16Qy9dSiQmmUbdUrmsBE3A=
+=r90R
+-----END PGP SIGNATURE-----
