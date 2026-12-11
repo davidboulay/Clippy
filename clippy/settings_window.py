@@ -1963,11 +1963,10 @@ class SettingsWindow:
                 f"{updates.current_version()})"
             )
             self._update_url = result.url
-            # One-click install only where we can drive the package manager
-            # safely — a .deb install. Everywhere else, say what to run.
-            self._deb_url = (
-                result.deb_url if updates.self_install_supported() else None
-            )
+            # One-click install where we can drive the package manager
+            # safely: a .deb (apt) or an Arch package (pacman). Everywhere
+            # else, say what to run.
+            self._deb_url = updates.install_url(result)
             if not self._deb_url:
                 hint = updates.manual_update_hint()
                 if hint:
@@ -1992,7 +1991,7 @@ class SettingsWindow:
 
         def worker():
             try:
-                path = updates.download_deb(self._deb_url)
+                path = updates.download_update(self._deb_url)
             except Exception as exc:  # network/disk failure
                 GLib.idle_add(self._install_failed, f"Download failed: {exc}")
                 return
@@ -2001,7 +2000,7 @@ class SettingsWindow:
                     "Installing… enter your password in the dialog."
                 )
             )
-            ok, msg = updates.install_deb(path)
+            ok, msg = updates.install_update(path)
             try:
                 os.remove(path)
             except OSError:

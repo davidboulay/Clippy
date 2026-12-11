@@ -1,7 +1,7 @@
 name: Release
 
-# Push a tag like v0.2.0 to build the Linux .deb + macOS .dmg and publish a
-# GitHub Release with both artifacts.
+# Push a tag like v0.2.0 to build the Linux .deb, the Arch package and the
+# macOS .dmg, and publish a GitHub Release with all three.
 on:
   push:
     tags:
@@ -60,6 +60,40 @@ jobs:
           gh release upload "${GITHUB_REF_NAME}" dist/*.dmg --clobber \
           || gh release create "${GITHUB_REF_NAME}" dist/*.dmg \
                --title "${GITHUB_REF_NAME}" --generate-notes
+
+  # A ready-made Arch package on the release, so an AUR/pacman install can
+  # update itself from Settings or the notification ("Update now" downloads it
+  # and runs `pkexec pacman -U`), the way the .deb does with apt. Same package
+  # name as the AUR one, so pacman upgrades that install in place.
+  #
+  # makepkg refuses to run as root, so it runs as a throwaway user in the
+  # container. --nodeps: the package is arch=any and its build needs none of
+  # its runtime dependencies.
+  arch:
+    needs: deb
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the Arch package
+        run: |
+          docker run --rm -v "$PWD:/repo" -e VERSION="${GITHUB_REF_NAME#v}" \
+            archlinux:base-devel bash -euo pipefail -c '
+              useradd -m builder
+              cp -r /repo /home/builder/src
+              chown -R builder /home/builder/src
+              grep -qx "pkgver=$VERSION" /home/builder/src/packaging/arch/PKGBUILD \
+                || { echo "PKGBUILD pkgver does not match the tag $VERSION" >&2; exit 1; }
+              su builder -c "mkdir -p /home/builder/out && cd /home/builder/src/packaging/arch \
+                && PKGDEST=/home/builder/out makepkg --nodeps --noconfirm"
+              mkdir -p /repo/dist
+              cp /home/builder/out/*.pkg.tar.zst /repo/dist/
+            '
+
+      - name: Upload the Arch package to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${GITHUB_REF_NAME}" dist/*.pkg.tar.zst --clobber
 
   # Rebuild the APT index so `apt upgrade` sees this version. Called directly
   # rather than left to apt-repo.yml's `on: release` trigger: we publish the

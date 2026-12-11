@@ -128,8 +128,15 @@ sudo apt install ./clippy_*.deb
 Omarchy, EndeavourOS and the other Arch derivatives are covered here too — they
 share `pacman`, and nothing in the package is derivative-specific.
 
-There is no published binary package or AUR entry yet, so build it from the
-tree — `makepkg` does the work and `pacman` resolves the dependencies:
+Each [release](https://github.com/davidboulay/Clippy/releases/latest) has a
+ready-made Arch package, `clippy-<version>-1-any.pkg.tar.zst`. Download it and
+install it with `pacman`, which also installs the dependencies:
+
+```bash
+sudo pacman -U clippy-*-any.pkg.tar.zst
+```
+
+Or build it from the tree — `makepkg` does the work:
 
 ```bash
 git clone https://github.com/davidboulay/Clippy.git && cd Clippy
@@ -147,10 +154,10 @@ Optional features are `optdepends`, left out of a minimal install. For LAN sync:
 sudo pacman -S python-pynacl python-zeroconf python-spake2
 ```
 
-**Updating:** rebuild and `pacman -U` again. Clippy will *not* try to update
-itself here — it detects a pacman install and shows the command to run instead
-of an install button, because driving `apt` over a pacman install would corrupt
-both package databases.
+**Updating:** open **Settings → About → Check now**, then **Update now**. Clippy
+downloads the release's Arch package, installs it with `pacman -U` behind the
+system password dialog, and restarts. The update notification has the same
+**Update now** button.
 
 #### Other distributions
 
@@ -233,9 +240,9 @@ See [`packaging/macos/README.md`](packaging/macos/README.md).
 **Updating:** open **Settings → Check for updates**. When a newer release exists
 the button becomes **Download \<version\>** — clicking it downloads the new
 `.dmg`, swaps the app in place, and relaunches automatically (no manual
-re-download or drag). A Linux `.deb` install updates the same way via *Settings
-→ Check for updates*; a pacman or source install shows the command to run
-instead, since only the `.deb` can be upgraded safely from inside the app.
+re-download or drag). A Linux `.deb` or Arch install updates the same way from *Settings → About →
+Check now*: **Update now** installs the new package behind the system password
+dialog and restarts Clippy. A source checkout shows the command to run instead.
 
 ## Using the panel
 

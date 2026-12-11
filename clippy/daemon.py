@@ -721,23 +721,24 @@ def _simple_note(body: str) -> None:
 
 
 def _do_update(controller, result) -> None:
-    """Handle the notification's 'Update now': download the .deb, install it via
-    pkexec (which shows its own password dialog), then relaunch. Runs on the
-    notification worker thread; progress is reported with follow-up notes."""
+    """Handle the notification's 'Update now': download the .deb or Arch
+    package, install it via pkexec (which shows its own password dialog), then
+    relaunch. Runs on the notification worker thread; progress is reported with
+    follow-up notes."""
     import os
 
     from . import updates
-    deb_url = getattr(result, "deb_url", None)
-    if not deb_url:
+    url = updates.install_url(result)
+    if not url:
         return
     _simple_note(f"Downloading Clippy {result.latest}…")
     try:
-        path = updates.download_deb(deb_url)
+        path = updates.download_update(url)
     except Exception:
         _simple_note("Update download failed. Try Settings → Check for updates.")
         return
     _simple_note("Installing update — enter your password if prompted.")
-    ok, msg = updates.install_deb(path)
+    ok, msg = updates.install_update(path)
     try:
         os.remove(path)
     except OSError:
