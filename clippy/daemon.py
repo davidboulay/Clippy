@@ -210,12 +210,18 @@ class AppController:
 
     def restart_for_update(self) -> None:
         """After a new package is installed, relaunch the daemon so the new
-        code takes over, then quit this (old) process. A short sleep lets us
-        release the IPC socket before the replacement binds it."""
+        code takes over, then quit this (old) process. The replacement waits
+        for this process to exit, so the IPC socket is free when it binds."""
         from gi.repository import GLib
 
         exe = shutil.which("clippy") or "/usr/bin/clippy"
-        relaunch = ["sh", "-c", f"sleep 1.5; exec '{exe}' daemon"]
+        # Start once this process is really gone: a fixed delay was too short
+        # when shutting down took longer, and the replacement then found the
+        # old daemon still running and gave up. Wait up to 30 s, then start
+        # anyway.
+        relaunch = ["sh", "-c",
+                    f"i=0; while kill -0 {os.getpid()} 2>/dev/null && [ $i -lt 150 ]; "
+                    f"do sleep 0.2; i=$((i+1)); done; exec '{exe}' daemon"]
         # Under a systemd user unit (the XDG autostart service, or a launcher's
         # app-*.service), a child stays in that unit's cgroup, and systemd
         # kills it the moment this process exits and the unit stops: the new
