@@ -54,6 +54,12 @@ DEFAULTS: Dict[str, Any] = {
     "auto_check_updates": True,
     # State (not a user-facing pref): unix time of the last automatic check.
     "last_update_check": 0,
+    # Anonymous usage stats (see telemetry.py). On by default.
+    "usage_stats": True,
+    # State: random id for usage stats only, unrelated to the sync device id.
+    "install_id": "",
+    "last_usage_report": 0,
+    "last_reported_version": "",
     # Stored for display; the actual binding lives in the desktop's own
     # config (see clippy/desktops/).
     "shortcut": {"modifiers": ["Super"], "key": "v"},

@@ -757,7 +757,8 @@ def auto_update_check(controller=None) -> None:
     The notification offers a one-click 'Update now' when a controller is
     available (so it can relaunch after installing)."""
     def worker():
-        from . import updates
+        from . import telemetry, updates
+        telemetry.maybe_report()
         result = updates.auto_check()
         if result and result.update_available and result.latest:
             on_update = (

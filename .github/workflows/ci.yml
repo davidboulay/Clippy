@@ -92,3 +92,9 @@ jobs:
 
       - name: Multi-file copies (group storage, recover, sync)
         run: PYTHONPATH=. python scripts/multi_file_groups_test.py
+
+      - name: Anonymous usage stats (opt-out, payload, once a day)
+        run: PYTHONPATH=. python scripts/telemetry_test.py
+
+      - name: Local nicknames for paired devices
+        run: PYTHONPATH=. python scripts/peer_names_test.py

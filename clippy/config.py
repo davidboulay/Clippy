@@ -42,6 +42,7 @@ SYNC_PORT = 47823                       # TCP port peers connect to
 SYNC_SERVICE = "_clippy._tcp.local."    # mDNS service type
 KEY_PATH = DATA_DIR / "identity.key"    # long-term X25519 private key (0600)
 PEERS_PATH = DATA_DIR / "peers.json"    # trusted paired peers (0600)
+PEER_NAMES_PATH = DATA_DIR / "peer-names.json"  # local nicknames for peers (never sent)
 DEVICE_ID_PATH = DATA_DIR / "device-id" # stable per-device UUID
 SYNC_CHUNK = 1024 * 1024                # streamed media chunk size (1 MiB)
 SYNC_MAX_DEFAULT = 512 * 1024 * 1024    # default media size cap (512 MiB)

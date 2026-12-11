@@ -1161,6 +1161,8 @@ class PanelController(NSObject):
 
     def show(self):
         self._ensure_panel()
+        from . import telemetry
+        telemetry.count("panel_opens")
         self._remember_frontmost()
         self._query = ""
         self._search.setStringValue_("")
@@ -1699,6 +1701,8 @@ class PanelController(NSObject):
             e = None
         if e is not None:
             _load_entry(e, mode)
+            from . import telemetry
+            telemetry.count("pastes")
             try:
                 storage.touch(entry_id)        # recovered clip jumps to the front
             except Exception:

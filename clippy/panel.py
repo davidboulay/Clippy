@@ -185,7 +185,8 @@ class Tile(Gtk.EventBox):
         del_btn = Gtk.Button(label="×")
         del_btn.get_style_context().add_class("tile-action")
         del_btn.set_tooltip_text("Delete")
-        del_btn.connect("clicked", lambda _b: self._panel.delete_entry(self.entry.id))
+        del_btn.connect("clicked", lambda _b: self._panel.confirm_delete(self.entry))
+        self.del_btn = del_btn
         header.pack_end(del_btn, False, False, 0)
 
         pin_btn = Gtk.Button(label="★" if entry.pinned else "☆")
@@ -210,6 +211,26 @@ class Tile(Gtk.EventBox):
 
         self.set_size_request(config.TILE_WIDTH, config.TILE_HEIGHT)
         self.connect("button-press-event", self._on_click)
+        # GTK3 never puts an event box in the :hover state, so ".tile:hover"
+        # (which reveals the pin and delete buttons) only ever matched the
+        # selected tile: every other tile's buttons stayed invisible. Track
+        # the pointer ourselves; leaving into a child (a button) still counts
+        # as inside.
+        self.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK
+                        | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        self.connect("enter-notify-event", self._on_enter)
+        self.connect("leave-notify-event", self._on_leave)
+
+    # The hover state goes on the card itself: GTK3 does not pass PRELIGHT
+    # down from a parent, and the CSS (.tile:hover) matches the card.
+    def _on_enter(self, _widget, _event) -> bool:
+        self.card.set_state_flags(Gtk.StateFlags.PRELIGHT, False)
+        return False
+
+    def _on_leave(self, _widget, event) -> bool:
+        if event.detail != Gdk.NotifyType.INFERIOR:
+            self.card.unset_state_flags(Gtk.StateFlags.PRELIGHT)
+        return False
 
     _IMAGE_EXTS = clip_types.IMAGE_EXTS
     _VIDEO_EXTS = clip_types.VIDEO_EXTS
@@ -390,7 +411,7 @@ class Tile(Gtk.EventBox):
         elif event.button == Gdk.BUTTON_SECONDARY:
             self._panel.show_context_menu(self.entry, event)
         elif event.button == Gdk.BUTTON_MIDDLE:
-            self._panel.delete_entry(self.entry.id)
+            self._panel.confirm_delete(self.entry)
         return True
 
 
@@ -472,12 +493,19 @@ class Panel:
 
         self.scroller = Gtk.ScrolledWindow()
         self.scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+        # Not an overlay scrollbar: GTK draws those on top of the content, so
+        # it covered the bottom of the tiles. This one has its own slim row
+        # below them, styled in theme.py (.strip scrollbar).
+        self.scroller.set_overlay_scrolling(False)
         self.scroller.get_style_context().add_class("strip")
         self.scroller.set_min_content_height(config.TILE_HEIGHT + 12)
         self.strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.strip.get_style_context().add_class("strip-inner")
         self.scroller.add(self.strip)
         body.pack_start(self.scroller, True, True, 0)
+        hadj = self.scroller.get_hadjustment()
+        hadj.connect("value-changed", lambda *_: self._update_count())
+        hadj.connect("changed", lambda *_: self._update_count())
 
         self.empty_label = Gtk.Label(
             label="Clipboard history is empty.\nCopy something and it will appear here."
@@ -558,8 +586,10 @@ class Panel:
         return header
 
     # Filter chips: the common buckets, one click each. "Files" covers every
-    # non-text, non-image bucket (video, audio, PDF, sheets, archives, other).
-    _CHIPS = ((None, "All"), ("text", "Text"), ("image", "Images"), ("files", "Files"))
+    # bucket without a chip of its own (audio, sheets, archives, other).
+    _CHIPS = ((None, "All"), ("text", "Text"), ("image", "Images"),
+              ("video", "Videos"), ("pdf", "PDFs"), ("files", "Files"))
+    _OWN_CHIP = ("text", "image", "video", "pdf")
 
     def _build_filter_chips(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
@@ -868,7 +898,7 @@ class Panel:
             ents.sort(key=lambda e: e.created_at, reverse=True)
         if tf == "files":
             ents = [e for e in ents
-                    if clip_types.type_key(e) not in ("text", "image")]
+                    if clip_types.type_key(e) not in self._OWN_CHIP]
         elif tf:
             ents = [e for e in ents if clip_types.type_key(e) == tf]
         return ents[:config.DISPLAY_LIMIT], len(ents)
@@ -888,7 +918,7 @@ class Panel:
             return None
 
     def reload(self) -> None:
-        self.action_bar.hide()
+        self._hide_actions()
         query = self.search.get_text().strip()
         pinned = self._tab == "pinned"
         self._build_seq += 1  # supersede any in-flight streamed build
@@ -967,7 +997,7 @@ class Panel:
         if self._type_filter:
             label = next((l for k, l in self._CHIPS
                           if k == self._type_filter), "matching")
-            msg = (f"No {label.lower()} clips here.\n"
+            msg = (f"No {label.lower()} here.\n"
                    "Try another type or clear the filter.")
         elif pinned:
             msg = ("No pinned items yet.\n"
@@ -1000,12 +1030,55 @@ class Panel:
 
     def _update_header(self, shown: int, total: int, pinned_total: int,
                        query: str) -> None:
-        if query:
-            self.count_label.set_text(f"{shown} of {total}")
-        elif shown < total:
-            self.count_label.set_text(f"showing {shown} of {total}")
+        """Remember what this view holds; _update_count writes the label."""
+        self._count_shown = shown
+        self._count_total = total
+        self._count_query = query
+        if shown < total:
+            what = "matches" if query else "clips"
+            self.count_label.set_tooltip_text(
+                f"The {shown} most recent of {total} {what}. "
+                "Search to find older ones.")
         else:
-            self.count_label.set_text(f"{total} item{'s' if total != 1 else ''}")
+            self.count_label.set_tooltip_text(None)
+        self._update_count()
+
+    def _visible_range(self):
+        """(first, last), 1-based, of the tiles at least half on screen."""
+        n = len(self._tiles)
+        if not n:
+            return 0, 0
+        adj = self.scroller.get_hadjustment()
+        left, right = adj.get_value(), adj.get_value() + adj.get_page_size()
+        if adj.get_page_size() <= 1:          # not laid out yet
+            return 1, n
+        seen = []
+        for i, tile in enumerate(self._tiles):
+            a = tile.get_allocation()
+            if a.width <= 1:                  # streamed in, not allocated yet
+                continue
+            mid = a.x + a.width / 2
+            if left <= mid <= right:
+                seen.append(i)
+        if not seen:
+            return 1, n
+        return seen[0] + 1, seen[-1] + 1
+
+    def _update_count(self) -> None:
+        """'1–8 of 60': tiles on screen, out of the tiles this panel can reach
+        (the history total can be far larger; the tooltip says so)."""
+        shown = getattr(self, "_count_shown", 0)
+        if not shown:
+            self.count_label.set_text("")
+            return
+        noun = "match" if getattr(self, "_count_query", "") else "item"
+        plural = "es" if noun == "match" else "s"
+        first, last = self._visible_range()
+        if first <= 1 and last >= shown:
+            self.count_label.set_text(
+                f"{shown} {noun}{plural if shown != 1 else ''}")
+        else:
+            self.count_label.set_text(f"{first}–{last} of {shown}")
 
     def _cache_current(self, query: str, total: int, pinned_total: int) -> None:
         if not query and not self._type_filter:
@@ -1068,6 +1141,8 @@ class Panel:
             from . import notify
             notify.send("Couldn't put that back on the clipboard.", "Clippy")
             return
+        from . import telemetry
+        telemetry.count("pastes")
         # Recover-to-front: a recovered clip jumps back to position 1 so it's
         # where you'd expect it next time the panel opens.
         try:
@@ -1107,7 +1182,7 @@ class Panel:
             if entry.has_formatting:
                 add("Copy with formatting", lambda: self.paste_entry(entry, "rich"))
         add("Unpin" if entry.pinned else "Pin", lambda: self.pin_entry(entry.id))
-        add("Delete", lambda: self.delete_entry(entry.id), danger=True)
+        add("Delete", lambda: self.confirm_delete(entry), danger=True)
 
         cancel = Gtk.Button(label="✕")
         cancel.get_style_context().add_class("action-btn")
@@ -1116,6 +1191,61 @@ class Panel:
         self.action_bar.pack_end(cancel, False, False, 0)
 
         self.action_bar.show_all()
+
+    def confirm_delete(self, entry: Entry) -> None:
+        """Ask before deleting, in a pop-up next to the tile (a popover: it
+        opens above this layer-shell panel, which a dialog window cannot).
+        Same words and default as macOS: Return deletes, Esc cancels."""
+        self._hide_actions()
+        tile = self.select_tile_for(entry.id)
+        anchor = getattr(tile, "del_btn", None) or tile
+        if anchor is None:
+            return
+        pop = Gtk.Popover()
+        pop.set_relative_to(anchor)
+        pop.set_position(Gtk.PositionType.TOP)
+        pop.get_style_context().add_class("filter-popover")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        for setter in (box.set_margin_top, box.set_margin_bottom,
+                       box.set_margin_start, box.set_margin_end):
+            setter(12)
+        q = Gtk.Label(label="Delete this clip?", xalign=0.0)
+        q.get_style_context().add_class("action-label")
+        box.pack_start(q, False, False, 0)
+        why = Gtk.Label(label="It will be removed from your history.", xalign=0.0)
+        why.get_style_context().add_class("hint-text")
+        box.pack_start(why, False, False, 0)
+        buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        buttons.set_halign(Gtk.Align.END)
+        buttons.set_margin_top(6)
+        cancel = Gtk.Button(label="Cancel")
+        cancel.get_style_context().add_class("action-btn")
+        cancel.connect("clicked", lambda _b: pop.popdown())
+        delete = Gtk.Button(label="Delete")
+        delete.get_style_context().add_class("action-btn")
+        delete.get_style_context().add_class("danger")
+
+        def do_delete(_b):
+            pop.popdown()
+            self.delete_entry(entry.id)
+
+        delete.connect("clicked", do_delete)
+        buttons.pack_start(cancel, False, False, 0)
+        buttons.pack_start(delete, False, False, 0)
+        box.pack_start(buttons, False, False, 0)
+        self._track_popup(pop)
+        pop.add(box)
+        box.show_all()
+        pop.popup()
+        delete.grab_focus()          # Return deletes, like the Mac's OK
+
+    def select_tile_for(self, entry_id: int):
+        for i, tile in enumerate(self._tiles):
+            if tile.entry.id == entry_id:
+                self._selected = i
+                self._refresh_selection()
+                return tile
+        return None
 
     def _hide_actions(self) -> None:
         self.action_bar.hide()
@@ -1262,7 +1392,7 @@ class Panel:
 
     def delete_selected(self) -> None:
         if 0 <= self._selected < len(self._tiles):
-            self.delete_entry(self._tiles[self._selected].entry.id)
+            self.confirm_delete(self._tiles[self._selected].entry)
 
     # -- key handling -----------------------------------------------------
     def _on_key(self, _widget, event) -> bool:
@@ -1342,7 +1472,9 @@ class Panel:
         self.reload()
         self._grab_keyboard()
         self.window.show_all()
-        self.action_bar.hide()  # show_all reveals it; keep hidden until invoked
+        self._hide_actions()  # show_all reveals it; keep hidden until invoked
+        from . import telemetry
+        telemetry.count("panel_opens")
         self._visible = True
         self._shown_at = time.monotonic()
         self.search.grab_focus()
@@ -1383,7 +1515,7 @@ class Panel:
 
     def hide(self) -> None:
         self._stop_refresh_timer()
-        self.action_bar.hide()
+        self._hide_actions()
         self.window.hide()
         self.search.set_text("")
         self._visible = False

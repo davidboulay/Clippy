@@ -199,7 +199,8 @@ def run() -> int:
             import threading
 
             def worker():
-                from . import updates
+                from . import telemetry, updates
+                telemetry.maybe_report()
                 result = updates.auto_check()
                 if not (result and result.update_available and result.latest):
                     return

@@ -1582,16 +1582,58 @@ class SettingsWindow:
             seen_txt = f"Last seen {_ago(seen)}"
         else:
             seen_txt = "Not seen since Clippy started"
+        own = peer.get("device_name")
+        if own and own != peer["name"]:
+            seen_txt += f" · its name: {own}"
         sub = Gtk.Label(label=seen_txt, xalign=0.0)
         sub.get_style_context().add_class("settings-desc")
         text.pack_start(sub, False, False, 0)
         row.pack_start(text, True, True, 0)
+        rename = Gtk.Button(label="Rename")
+        rename.get_style_context().add_class("normal-btn")
+        rename.set_tooltip_text("Give this device a name of your own. "
+                                "Only this computer sees it.")
+        rename.connect("clicked", self._on_rename_peer, peer)
         unpair = Gtk.Button(label="Unpair")
         unpair.get_style_context().add_class("normal-btn")
         unpair.get_style_context().add_class("danger")
         unpair.connect("clicked", self._on_unpair, peer)
         row.pack_end(unpair, False, False, 0)
+        row.pack_end(rename, False, False, 0)
         return row
+
+    def _on_rename_peer(self, _btn, peer):
+        own = peer.get("device_name") or peer["name"]
+        dialog = Gtk.MessageDialog(
+            transient_for=self.window, modal=True,
+            message_type=Gtk.MessageType.OTHER, buttons=Gtk.ButtonsType.NONE,
+            text="Rename this device")
+        dialog.format_secondary_text(
+            f"It calls itself “{own}”. The name you choose shows only on this "
+            "computer. Leave it empty to use the device's own name again.")
+        entry = Gtk.Entry()
+        entry.set_max_length(40)
+        entry.set_placeholder_text(own)
+        if peer["name"] != own:
+            entry.set_text(peer["name"])
+        entry.set_activates_default(True)
+        entry.set_margin_start(12)
+        entry.set_margin_end(12)
+        dialog.get_message_area().pack_start(entry, False, False, 0)
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        save = dialog.add_button("Save", Gtk.ResponseType.OK)
+        save.get_style_context().add_class("suggested-action")
+        dialog.set_default_response(Gtk.ResponseType.OK)
+        dialog.show_all()
+        resp = dialog.run()
+        name = entry.get_text()
+        dialog.destroy()
+        if resp != Gtk.ResponseType.OK:
+            return
+        engine = getattr(self._controller, "sync", None)
+        if engine is not None:
+            engine.rename_peer(peer["id"], name)
+        self._refresh_peers()
 
     def _stale_row(self, engine, stale):
         """A device paired before the security update: disabled, needs re-pair."""
@@ -1803,6 +1845,18 @@ class SettingsWindow:
         actions.pack_start(self._download_btn, False, False, 0)
         about.pack_start(actions, False, False, 0)
 
+        priv = self._card(about, "Privacy")
+        # Its own Gtk.Switch (not _switch_row): turning it off asks first, and
+        # state-set lets us hold the switch on while the question is open.
+        self._stats_switch = Gtk.Switch()
+        self._stats_switch.set_active(bool(prefs["usage_stats"]))
+        self._stats_switch.connect("state-set", self._on_usage_stats)
+        self._row(priv, "Share anonymous usage stats",
+                  "Once a day: app version, desktop and which features are on. "
+                  "Never clipboard content or names. "
+                  "Run clippy stats show to see exactly what is sent.",
+                  self._stats_switch)
+
         foot = Gtk.Label(label="Made by David Boulay · Open source under the MIT License")
         foot.get_style_context().add_class("about-footer")
         about.pack_start(foot, False, False, 0)
@@ -1839,6 +1893,53 @@ class SettingsWindow:
 
     def _on_auto_updates(self, active):
         settings.set_value("auto_check_updates", active)
+
+    def _on_usage_stats(self, switch, state):
+        """state-set handler. Turning stats off only asks: the switch is held
+        on (return True) and the question opens from idle, never from inside
+        this handler. Running a modal dialog here froze the window on KDE
+        Wayland, mid-gesture on the switch."""
+        from . import telemetry
+        if getattr(self, "_stats_reverting", False):
+            return False
+        if state:
+            telemetry.set_enabled(True)
+            return False
+        GLib.idle_add(self._ask_stats_off)
+        return True
+
+    def _ask_stats_off(self):
+        from . import telemetry
+        dialog = Gtk.MessageDialog(
+            transient_for=self.window, modal=True,
+            message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE,
+            text=telemetry.OFF_TITLE)
+        dialog.format_secondary_text(telemetry.OFF_MESSAGE)
+        dialog.add_button(telemetry.OFF_FEEDBACK, 2)
+        dialog.add_button(telemetry.OFF_TURN_OFF, 1)
+        keep = dialog.add_button(telemetry.OFF_KEEP, Gtk.ResponseType.CANCEL)
+        keep.get_style_context().add_class("suggested-action")
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+
+        def on_response(dlg, resp):
+            dlg.destroy()
+            sw = self._stats_switch
+            if resp in (1, 2):
+                # 'active' already says off; commit the held state to match.
+                sw.set_state(False)
+                telemetry.set_enabled(False)
+                if resp == 2:
+                    self._open_url(telemetry.FEEDBACK_URL)
+            else:
+                # Kept (or closed): move the knob back without re-asking.
+                self._stats_reverting = True
+                sw.set_active(True)
+                sw.set_state(True)
+                self._stats_reverting = False
+
+        dialog.connect("response", on_response)
+        dialog.show_all()
+        return False
 
     def _on_check_updates(self, _btn):
         self._check_btn.set_sensitive(False)

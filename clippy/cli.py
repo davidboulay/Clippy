@@ -391,6 +391,27 @@ def _cmd_clear(include_pinned: bool) -> int:
     return 0
 
 
+def _cmd_stats(action: str) -> int:
+    import json
+
+    from . import settings, telemetry
+    if action == "on":
+        telemetry.set_enabled(True)
+    elif action == "off":
+        telemetry.set_enabled(False)
+    if action == "show":
+        print(json.dumps(telemetry.build_payload(make_id=False), indent=2))
+        return 0
+    on = bool(settings.get("usage_stats"))
+    print(f"Anonymous usage stats: {'on' if on else 'off'}")
+    if telemetry.env_opt_out():
+        print("  (off for this session: CLIPPY_NO_TELEMETRY or DO_NOT_TRACK is set)")
+    elif not telemetry.configured():
+        print("  (this build has no analytics property set, so nothing is sent)")
+    print("  See exactly what is sent with:  clippy stats show")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="clippy", description="Clipboard history panel for Wayland and macOS."
@@ -432,6 +453,10 @@ def main(argv=None) -> int:
     clear_p = sub.add_parser("clear", help="wipe clipboard history")
     clear_p.add_argument("--all", action="store_true", help="also remove pinned items")
 
+    stats_p = sub.add_parser("stats", help="anonymous usage stats: status, show, on, off")
+    stats_p.add_argument("action", nargs="?", default="status",
+                         choices=["status", "show", "on", "off"])
+
     args = parser.parse_args(argv)
 
     if args.command == "daemon":
@@ -460,6 +485,8 @@ def main(argv=None) -> int:
         return _cmd_iphone(action, arg)
     if args.command == "clear":
         return _cmd_clear(args.all)
+    if args.command == "stats":
+        return _cmd_stats(args.action)
     if args.command == "setup-shortcut":
         from .setup import print_shortcut_instructions
         return print_shortcut_instructions()

@@ -374,6 +374,7 @@ class SyncEngine:
         self._key_path = (base / "identity.key") if base else config.KEY_PATH
         self._peers_path = (base / "peers.json") if base else config.PEERS_PATH
         self._device_id_path = (base / "device-id") if base else config.DEVICE_ID_PATH
+        self._names_path = (base / "peer-names.json") if base else config.PEER_NAMES_PATH
         if base:
             base.mkdir(parents=True, exist_ok=True)
 
@@ -1174,7 +1175,7 @@ class SyncEngine:
         """Send one text payload to a peer, retrying across its candidate
         addresses; mark the hash 'seen' only once a send actually succeeds so a
         transient failure doesn't suppress a later re-copy of the same text."""
-        name = peer.get("name", "peer")
+        name = self._name_of(peer)
         try:
             box = Box(self._priv, PublicKey(bytes.fromhex(peer["pubkey"])))
             frame = {"type": "sync", "from": self.device_id,
@@ -1204,7 +1205,7 @@ class SyncEngine:
         first success wins), with progress; mark 'seen' on success."""
         total = manifest["size"]
         name = manifest["name"]
-        pname = peer.get("name", "peer")
+        pname = self._name_of(peer)
         show = (self._on_progress is not None
                 and total > settings.get("progress_min_bytes"))
         try:
@@ -1524,13 +1525,64 @@ class SyncEngine:
             return {"ok": False, "error": str(exc)}
 
     # -- status ----------------------------------------------------------
+    # -- local nicknames ----------------------------------------------------
+    # A nickname masks the name a peer announces, on this device only: it is
+    # kept apart from peers.json (never sent, survives a re-pair) and the
+    # announced name stays available as "device_name".
+    _NAME_MAX = 40
+
+    def _aliases(self) -> Dict[str, str]:
+        try:
+            data = json.loads(self._names_path.read_text())
+            if isinstance(data, dict):
+                return {str(k): str(v) for k, v in data.items() if str(v).strip()}
+        except (OSError, ValueError):
+            pass
+        return {}
+
+    def display_name(self, peer_id: str, entry: Optional[dict] = None) -> str:
+        """The nickname if one is set, else the peer's own name."""
+        alias = self._aliases().get(peer_id)
+        if alias:
+            return alias
+        entry = entry if entry is not None else (
+            self.trusted.get(peer_id) or self.stale_peers.get(peer_id) or {})
+        return entry.get("name") or peer_id
+
+    def _name_of(self, peer: dict) -> str:
+        """Display name for a trusted-peer record (as the send paths hold it)."""
+        for pid, entry in self.trusted.items():
+            if entry is peer:
+                return self.display_name(pid, entry)
+        return peer.get("name", "peer")
+
+    def rename_peer(self, peer_id: str, name: str) -> bool:
+        """Set (or, with an empty name, clear) the local nickname of a peer."""
+        if peer_id not in self.trusted and peer_id not in self.stale_peers:
+            return False
+        aliases = self._aliases()
+        name = " ".join((name or "").split())[:self._NAME_MAX]
+        if name and name != (self.trusted.get(peer_id) or
+                             self.stale_peers.get(peer_id) or {}).get("name"):
+            aliases[peer_id] = name
+        else:
+            aliases.pop(peer_id, None)
+        self._names_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._names_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(aliases, indent=2))
+        tmp.replace(self._names_path)
+        if self._on_status:
+            self._on_status()
+        return True
+
     def status(self) -> dict:
         now = time.time()
         peers = []
         for pid, info in self.trusted.items():
             seen = self._last_seen.get(pid, 0)
             peers.append({
-                "id": pid, "name": info.get("name", pid),
+                "id": pid, "name": self.display_name(pid, info),
+                "device_name": info.get("name", pid),
                 # Online = answered a liveness ping within the window. Falls back
                 # to mDNS presence before the first sweep completes, so a freshly
                 # started peer isn't shown offline for the first interval.
@@ -1543,7 +1595,8 @@ class SyncEngine:
                 "discovered": len(self._peers_online),
                 "last_check": self._last_check or None,
                 # Devices paired before the security update, awaiting re-pair.
-                "stale": [{"id": i, "name": e.get("name", i)}
+                "stale": [{"id": i, "name": self.display_name(i, e),
+                           "device_name": e.get("name", i)}
                           for i, e in self.stale_peers.items()]}
 
     def forget_stale(self, pid: str) -> bool:
