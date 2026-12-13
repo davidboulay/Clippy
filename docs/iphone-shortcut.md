@@ -244,7 +244,7 @@ condition.
 for what it just gave the phone, and Send to Clippy stays silent on that
 answer.
 
-**Automatic get with ntfy** (computer → iPhone). iOS has no trigger for "the
+**Automatic receive from Clippy** (computer → iPhone; name the automation so). iOS has no trigger for "the
 computer copied something", so Clippy sends a notification instead: on every
 copy here it posts *New clip on <computer>* (title `Clippy`) to an ntfy topic.
 Only that sentence goes through ntfy; the clip still comes over the LAN.
