@@ -908,6 +908,11 @@ def _make_handler(bridge: Bridge):
                     query = self.path.split("?", 1)[1] if "?" in self.path else ""
                     got = bridge.push.serve(path, query)
                     if got is not None:
+                        # One line per ntfy app request: the only way to tell
+                        # "push never woke the app" from "it couldn't reach us".
+                        n = got[1].count(b"\n") if path.endswith("/json") else 0
+                        _log(f"ntfy app {path.rsplit('/', 1)[-1]} from "
+                             f"{self.client_address[0]}: {n} message(s)")
                         self._reply(*got)
                         return
                 self._say(404, "Clippy: unknown request. Update the shortcut.")
