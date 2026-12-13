@@ -781,18 +781,18 @@ class SettingsWindow:
                   sized(self._button("Show the steps",
                                      lambda _b: self._open_sheet("sbt", direct=True))),
                   icon="clippy-backtap-symbolic")
-        self._row(auto, "Send every copy automatically",
-                  "Whatever you copy on the iPhone arrives here, on any Wi‑Fi this "
-                  "computer is on. Needs the free Clip app and shortcut 5.",
+        self._row(auto, "Every iPhone copy arrives here",
+                  "Copy on the iPhone, paste here, on any Wi‑Fi this computer is "
+                  "on. Needs the free Clip app and shortcut 5.",
                   sized(self._button("Set up…",
                                      lambda _b: self._open_sheet("s3a", direct=True))),
                   icon="clippy-autosend-symbolic")
-        self._row(auto, "Get every copy automatically",
-                  "Whatever you copy here appears on the iPhone a few seconds later. "
-                  "Needs the free ntfy app.",
+        self._row(auto, "Every copy here arrives on the iPhone",
+                  "Copy here, paste on the iPhone a few seconds later, while it is "
+                  "on this computer's network. Needs the free ntfy app and shortcut 6.",
                   sized(self._button("Set up…",
                                      lambda _b: self._open_sheet("push", direct=True))),
-                  icon="clippy-autosend-symbolic")
+                  icon="clippy-autoreceive-symbolic")
         self._row(auto, "Also when this computer uses your iPhone's hotspot",
                   "Copies are sent automatically even when the iPhone isn't on "
                   "Wi‑Fi. Needs two iPhone automations that detect this computer "
@@ -1109,7 +1109,7 @@ class SettingsWindow:
             self._button("Show the steps", lambda _b: self._sheet_go("sbt")),
             tag="Optional"), False, False, 0)
         linked.pack_start(self._mini_card(
-            "Send every copy automatically",
+            "Every iPhone copy arrives here",
             "Everything you copy on the iPhone arrives here by itself. Needs the "
             "free Clip app.",
             self._button("Set up…", lambda _b: self._sheet_go("s3a")),
@@ -1370,10 +1370,10 @@ class SettingsWindow:
         sh["stack"].set_visible_child_name(step)
         n = {"s1": 1, "s2": 2}.get(step, 3)
         titles = {"s1": "Add an iPhone", "s2": "Link it",
-                  "s3a": "Send every copy automatically",
-                  "s3b": "Send every copy automatically",
+                  "s3a": "Every iPhone copy arrives here",
+                  "s3b": "Every iPhone copy arrives here",
                   "sbt": "Set up Back Tap",
-                  "push": "Get every copy automatically",
+                  "push": "Every copy here arrives on the iPhone",
                   "tether": "When this computer uses the iPhone's hotspot"}
         title = titles[step]
         if sh["existing"] and step == "s2":

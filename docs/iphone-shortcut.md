@@ -252,7 +252,7 @@ Clippy sends nothing for a clip a password manager marked as sensitive, nothing
 for a clip that came from the iPhone or that the iPhone just fetched, and only
 one ping for a quick series of copies.
 
-1. On the computer: *Settings → iOS sync → Get every copy automatically*.
+1. On the computer: *Settings → iOS sync → Every copy here arrives on the iPhone*.
    By default **this computer is the ntfy server**: nothing else to install
    (`clippy iphone push builtin`; `clippy iphone push status` shows the
    server and topic). Clippy answers the ntfy app on the bridge port, and
