@@ -78,7 +78,7 @@ SHORTCUTS = (
     # "Clippy", run Get from Clippy. No Wi-Fi check: with the built-in server
     # the notification only arrives where the computer is reachable.
     ("Automatic receive from Clippy",
-     "https://www.icloud.com/shortcuts/8977b804a676426db8616c0311412e71"),
+     "https://www.icloud.com/shortcuts/b0b09c93f7f647399282a9aa813eee5c"),
 )
 CLOCK_WINDOW = 90          # seconds of clock difference accepted
 _REPLAY_KEEP = 2 * CLOCK_WINDOW + 10
