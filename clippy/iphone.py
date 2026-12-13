@@ -200,6 +200,9 @@ class Bridge:
         self._phones: Dict[str, dict] = self._load()
         self._replay: Dict[str, float] = {}
         self._given: Dict[str, float] = {}
+        self._received: Dict[str, float] = {}
+        # Computer → iPhone pings (clippy/push.py); set by the daemon.
+        self.push = None
         self._server: Optional[ThreadingHTTPServer] = None
         self._zc = None
         self._info = None
@@ -359,13 +362,29 @@ class Bridge:
 
     # -- echo -----------------------------------------------------------------
     def _note_given(self, h: Optional[str]) -> None:
+        self._note(self._given, h)
+
+    def _note_received(self, h: Optional[str]) -> None:
+        self._note(self._received, h)
+
+    def _note(self, table: Dict[str, float], h: Optional[str]) -> None:
         if not h:
             return
         now = time.time()
         with self._lock:
-            for k in [k for k, t in self._given.items() if now - t > _GIVEN_TTL]:
-                self._given.pop(k, None)
-            self._given[h] = now
+            for k in [k for k, t in table.items() if now - t > _GIVEN_TTL]:
+                table.pop(k, None)
+            table[h] = now
+
+    def phone_has(self, h: Optional[str]) -> bool:
+        """True if the iPhone sent us this clip, or just got it from us:
+        no point telling it about it (clippy/push.py)."""
+        if not h:
+            return False
+        now = time.time()
+        with self._lock:
+            return any(now - t.get(h, -1e18) <= _GIVEN_TTL
+                       for t in (self._given, self._received))
 
     def is_echo(self, h: str, kind: str) -> bool:
         """True if the phone is sending back what we gave it, or what is
@@ -412,6 +431,7 @@ class Bridge:
                     raise Refused(400, "Clippy: the clipboard was empty. Nothing sent.")
                 h = hashlib.sha256(text.encode("utf-8")).hexdigest()
                 if self.is_echo(h, "text"):
+                    self._note_received(h)
                     self._record(pid, "sent text (already here)")
                     return f"Already on {machine} ✓"
                 eid = storage.add_text(text, "text/plain")
@@ -429,6 +449,7 @@ class Bridge:
                     raise Refused(415, "Clippy: that image format isn't supported.",
                                   f"unreadable image ({ctype or 'no type'})")
                 if self.is_echo(digest, "image"):
+                    self._note_received(digest)
                     self._record(pid, "sent an image (already here)")
                     return f"Already on {machine} ✓"
                 data, mime = from_heic(data, mime)
@@ -441,6 +462,7 @@ class Bridge:
                 return f"Image sent to {machine} ✓"
 
             if self.is_echo(digest, "file"):
+                self._note_received(digest)
                 self._record(pid, "sent a file (already here)")
                 return f"Already on {machine} ✓"
             from .sync import _name_with_ext
@@ -467,6 +489,13 @@ class Bridge:
                 pass
 
     def _stored(self, eid) -> None:
+        # The stored hash, not the upload's: a HEIC photo is stored converted.
+        try:
+            entry = storage.get(int(eid)) if eid else None
+        except Exception:
+            entry = None
+        if entry is not None:
+            self._note_received(entry.hash)
         if eid and self.on_stored is not None:
             try:
                 self.on_stored(int(eid))

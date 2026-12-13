@@ -244,6 +244,29 @@ condition.
 for what it just gave the phone, and Send to Clippy stays silent on that
 answer.
 
+**Automatic get with ntfy** (computer → iPhone). iOS has no trigger for "the
+computer copied something", so Clippy sends a notification instead: on every
+copy here it posts *New clip on <computer>* (title `Clippy`) to an ntfy topic.
+Only that sentence goes through ntfy; the clip still comes over the LAN.
+Clippy sends nothing for a clip a password manager marked as sensitive, nothing
+for a clip that came from the iPhone or that the iPhone just fetched, and only
+one ping for a quick series of copies.
+
+1. On the computer: *Settings → iOS sync → Get every copy automatically*, or
+   `clippy iphone push set https://ntfy.sh/<random topic>` (a server of your
+   own: add `--token -` and type the token). `clippy iphone push test` sends a
+   test.
+2. On the iPhone: install **ntfy** and subscribe to the same topic. For your
+   own server, set its address and add your user in ntfy's Settings. The
+   server needs `upstream-base-url: "https://ntfy.sh"` or iOS gets the
+   notification late.
+3. Shortcuts → Automation → **+** → *Notification* → App = ntfy, Title
+   contains `Clippy` → *Run Immediately* → **Run Shortcut** *Get from Clippy*.
+
+Away from home the notification still arrives and Get from Clippy fails with
+"couldn't connect". Add the `clippy-near-laptop.txt` check above to the
+automation if that bothers you.
+
 ## 6. When something fails
 
 The phone shows one sentence from Clippy; the computer shows the same problem

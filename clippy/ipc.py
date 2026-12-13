@@ -25,7 +25,9 @@ VALID_COMMANDS = {
 # Query commands: handled synchronously; the reply carries data.
 QUERY_COMMANDS = {"peers", "sync-status", "pair", "_broadcast", "_current",
                   "_lost", "_forget",
-                  "iphone-add", "iphone-list", "iphone-link", "iphone-remove"}
+                  "iphone-add", "iphone-list", "iphone-link", "iphone-remove",
+                  "iphone-announce", "iphone-push-status", "iphone-push-set",
+                  "iphone-push-test"}
 
 _MAX_REPLY = 1 << 16
 

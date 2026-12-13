@@ -787,6 +787,12 @@ class SettingsWindow:
                   sized(self._button("Set up…",
                                      lambda _b: self._open_sheet("s3a", direct=True))),
                   icon="clippy-autosend-symbolic")
+        self._row(auto, "Get every copy automatically",
+                  "Whatever you copy here appears on the iPhone a few seconds later. "
+                  "Needs the free ntfy app.",
+                  sized(self._button("Set up…",
+                                     lambda _b: self._open_sheet("push", direct=True))),
+                  icon="clippy-autosend-symbolic")
         self._row(auto, "Also when this computer uses your iPhone's hotspot",
                   "Copies are sent automatically even when the iPhone isn't on "
                   "Wi‑Fi. Needs two iPhone automations that detect this computer "
@@ -1230,6 +1236,54 @@ class SettingsWindow:
                                         "primary-btn"),))
         stack.add_named(tet, "tether")
 
+        # -- push: computer -> iPhone through an ntfy ping (clippy/push.py)
+        pg = vbox()
+        pg.pack_start(self._text(
+            "On every copy here, Clippy sends a short notification through "
+            "<b>ntfy</b>: <i>New clip on this computer</i>. An iPhone automation "
+            "on that notification runs <b>Get from Clippy</b>. Only the "
+            "notification goes through ntfy; the clip comes over your Wi‑Fi. "
+            "Nothing is sent for passwords."), False, False, 0)
+        grid = Gtk.Grid(column_spacing=10, row_spacing=8)
+        for i, label in enumerate(("Topic address", "Access token")):
+            lab = Gtk.Label(label=label, xalign=0.0)
+            lab.get_style_context().add_class("settings-label")
+            grid.attach(lab, 0, i, 1, 1)
+        sh["push_url"] = Gtk.Entry(hexpand=True)
+        sh["push_url"].set_placeholder_text("https://ntfy.sh/your-topic")
+        sh["push_token"] = Gtk.Entry(hexpand=True)
+        sh["push_token"].set_visibility(False)
+        sh["push_token"].set_placeholder_text("Only for your own ntfy server")
+        grid.attach(sh["push_url"], 1, 0, 1, 1)
+        grid.attach(sh["push_token"], 1, 1, 1, 1)
+        pg.pack_start(grid, False, False, 0)
+        pg.pack_start(self._text(
+            "On ntfy.sh anyone who knows the topic can read it, so keep the random "
+            "name Clippy suggests. The notification never holds the clip."),
+            False, False, 0)
+        pg.pack_start(self._steps([
+            ("Install <b>ntfy</b> from the App Store and allow its notifications.",
+             None),
+            ("In ntfy, tap <b>+</b> and subscribe to the same topic. For your own "
+             "server, turn on <b>Use another server</b> and type its address; add "
+             "your user in ntfy's <b>Settings</b>.", None),
+            ("In the Shortcuts app, open <b>Automation</b>, tap <b>+</b> and choose "
+             "<b>Notification</b>. App: <b>ntfy</b>, Title contains <tt>Clippy</tt>. "
+             "Choose <b>Run Immediately</b>. Action: <b>Run Shortcut</b> › "
+             "<b>Get from Clippy</b>.", ["Shortcuts", "Automation", "+"]),
+            ("Click <b>Save and test</b>: the iPhone shows the notification, then "
+             "has this computer's clipboard.", None),
+        ]), False, False, 0)
+        sh["push_msg"] = self._text("")
+        pg.pack_start(sh["push_msg"], False, False, 0)
+        sh["push_off"] = self._button("Turn off", lambda _b: self._push_save(False))
+        footer(pg, left=(sh["push_off"],),
+               right=(self._button("Save and test", lambda _b: self._push_save(True)),
+                      self._button("Done", lambda _b: self._sheet_close(),
+                                   "primary-btn")))
+        stack.add_named(pg, "push")
+        self._push_fill(sh)
+
         # -- s3b: shortcut 5
         s3b = vbox()
         s3b.pack_start(self._text(
@@ -1270,6 +1324,7 @@ class SettingsWindow:
                   "s3a": "Send every copy automatically",
                   "s3b": "Send every copy automatically",
                   "sbt": "Set up Back Tap",
+                  "push": "Get every copy automatically",
                   "tether": "When this computer uses the iPhone's hotspot"}
         title = titles[step]
         if sh["existing"] and step == "s2":
@@ -1282,6 +1337,48 @@ class SettingsWindow:
         sh["back3a"].set_visible(not sh["direct"])
         sh["backbt"].set_visible(not sh["direct"])
         self._sheet_state()
+
+    def _pusher(self):
+        bridge = getattr(self._controller, "bridge", None)
+        return getattr(bridge, "push", None)
+
+    def _push_fill(self, sh):
+        """Saved topic and token, or a fresh random topic on ntfy.sh."""
+        import secrets
+        p = self._pusher()
+        cfg = p.settings() if p is not None else {"url": "", "token": "", "enabled": False}
+        sh["push_url"].set_text(cfg["url"] or f"https://ntfy.sh/clippy-{secrets.token_hex(8)}")
+        sh["push_token"].set_text(cfg["token"])
+        sh["push_off"].set_no_show_all(True)
+        sh["push_off"].set_visible(cfg["enabled"])
+        if p is not None and cfg["enabled"]:
+            st = p.status()
+            sh["push_msg"].set_text(f"On. Last problem: {st['last_error']}"
+                                    if st["last_error"] else "On.")
+
+    def _push_save(self, enabled):
+        sh, p = self._sheet, self._pusher()
+        if sh is None:
+            return
+        if p is None:
+            sh["push_msg"].set_text("The iPhone bridge failed to start. Restart Clippy.")
+            return
+        try:
+            p.configure(sh["push_url"].get_text(), sh["push_token"].get_text(), enabled)
+        except ValueError as exc:
+            sh["push_msg"].set_text(str(exc))
+            return
+        sh["push_off"].set_visible(enabled)
+        if not enabled:
+            sh["push_msg"].set_text("Off. Copies here are no longer announced.")
+            return
+        sh["push_msg"].set_text("Sending a test…")
+
+        def work():
+            ok, msg = p.send(test=True)
+            GLib.idle_add(lambda: (self._sheet is sh and sh["push_msg"].set_text(
+                ("✓ " if ok else "✗ ") + msg)) and False)
+        threading.Thread(target=work, daemon=True).start()
 
     def _sheet_pill(self, state, text):
         """The link status: pending (amber, pulsing), linked (green), problem (red)."""

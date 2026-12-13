@@ -116,6 +116,10 @@ def _cmd_store() -> int:
             ipc.send("_forget sensitive")
         ipc.send("refresh")
         ipc.send(f"_broadcast {entry_id}")   # broadcast exactly this item
+        if state != "sensitive":
+            # Tell a linked iPhone (ntfy ping, clippy/push.py). Never for a
+            # password: the ping would make the phone fetch it.
+            ipc.send(f"iphone-announce {entry_id}")
     return 0
 
 
@@ -211,6 +215,47 @@ def _show_link(link: str) -> None:
     if not iphone.print_qr(iphone.link_url(link)):
         print("  (install 'qrencode' to see it as a QR code here)")
     print(f"\nLink text (what the QR code holds; it contains the key, keep it private):\n  {link}")
+
+
+def _cmd_iphone_push(args) -> int:
+    """clippy iphone push [status|set URL|on|off|test]: the ntfy ping."""
+    import json
+    from . import ipc
+    if not ipc.daemon_running():
+        print("clippy: daemon is not running.", file=sys.stderr)
+        return 1
+    what = args.push_action or "status"
+    if what == "test":
+        reply = ipc.send("iphone-push-test", timeout=15.0)
+    elif what == "status":
+        reply = ipc.send("iphone-push-status")
+    else:
+        req = {"enabled": what != "off"}
+        if what == "set":
+            req["url"] = args.url
+            if args.token == "-":
+                req["token"] = sys.stdin.readline().strip()
+            elif args.token is not None:
+                req["token"] = args.token
+        reply = ipc.send("iphone-push-set " + json.dumps(req))
+    if reply is None or reply.startswith("err"):
+        print(f"clippy: {(reply or 'err no response from daemon')[4:]}", file=sys.stderr)
+        return 1
+    if what == "test":
+        print(reply[3:])
+        return 0
+    data = json.loads(reply)
+    if not data.get("url"):
+        print("iPhone push: not set up. Run 'clippy iphone push set https://ntfy.sh/<topic>'.")
+        return 0
+    state = "on" if data.get("enabled") else "off"
+    token = "with a token" if data.get("token_set") else "no token"
+    print(f"iPhone push: {state}, {data['url']} ({token})")
+    if data.get("last_error"):
+        print(f"  last problem: {data['last_error']}")
+    elif data.get("last_ok"):
+        print(f"  last ping: {_ago(data['last_ok'])}")
+    return 0
 
 
 def _cmd_iphone(action: str, arg: str) -> int:
@@ -449,6 +494,17 @@ def main(argv=None) -> int:
     link_p.add_argument("id")
     rm_p = ip_sub.add_parser("remove", help="unlink an iPhone (by id or name)")
     rm_p.add_argument("ref", nargs="+")
+    push_p = ip_sub.add_parser(
+        "push", help="tell the iPhone about each copy through ntfy (status, set, on, off, test)")
+    push_sub = push_p.add_subparsers(dest="push_action")
+    push_sub.add_parser("status", help="show the ntfy topic and the last ping")
+    set_p = push_sub.add_parser("set", help="use this ntfy topic, e.g. https://ntfy.sh/<topic>")
+    set_p.add_argument("url")
+    set_p.add_argument("--token", default=None,
+                       help="ntfy access token; '-' reads it from standard input")
+    push_sub.add_parser("on", help="turn the ping on")
+    push_sub.add_parser("off", help="turn the ping off (keeps the topic)")
+    push_sub.add_parser("test", help="send a test ping now")
 
     clear_p = sub.add_parser("clear", help="wipe clipboard history")
     clear_p.add_argument("--all", action="store_true", help="also remove pinned items")
@@ -479,6 +535,8 @@ def main(argv=None) -> int:
         return _cmd_peers()
     if args.command == "iphone":
         action = args.iphone_action or "list"
+        if action == "push":
+            return _cmd_iphone_push(args)
         arg = {"add": " ".join(getattr(args, "name", []) or []),
                "link": getattr(args, "id", ""),
                "remove": " ".join(getattr(args, "ref", []) or [])}.get(action, "")
