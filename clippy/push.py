@@ -56,6 +56,7 @@ TITLE = "Clippy"          # what the iPhone automation matches ("Title contains"
 DEBOUNCE = 1.0            # seconds of quiet before the ping goes out
 TIMEOUT = 5.0
 UPSTREAM = "https://ntfy.sh"   # relays the wake-up to Apple's push service
+RETRY_AFTER = 3.0         # seconds before the one retry of a failed automatic ping
 KEEP = 50                 # messages kept for the app to fetch (built-in mode)
 KEEP_SECONDS = 12 * 3600
 _ID_CHARS = string.ascii_letters + string.digits
@@ -198,13 +199,17 @@ class Pusher:
         self.send()
 
     def send(self, test: bool = False) -> Tuple[bool, str]:
-        """Send the ping now. (ok, sentence for the user)."""
+        """Send the ping now. (ok, sentence for the user). An automatic ping
+        that couldn't get through (no route, timeout, a 5xx) is tried once
+        more after RETRY_AFTER: on a slow mobile connection the first TLS
+        handshake to ntfy.sh can time out. A test isn't retried: the person
+        clicking it wants the answer now."""
         s = self.settings()
         machine = self.bridge.machine_name()
         body = (f"Test from {machine}: the iPhone automation should now run "
                 f"Get from Clippy." if test else f"New clip on {machine}")
         if s["mode"] == "builtin":
-            ok, msg = self._send_builtin(s, body)
+            post = self._builtin_post(s, body)
         else:
             err = check_url(s["url"])
             if err:
@@ -213,7 +218,14 @@ class Pusher:
                        "Content-Type": "text/plain; charset=utf-8"}
             if s["token"]:
                 headers["Authorization"] = "Bearer " + s["token"]
-            ok, msg = self._post(s["url"], body.encode("utf-8"), headers)
+
+            def post():
+                return self._post(s["url"], body.encode("utf-8"), headers)
+        ok, msg = post()
+        if not ok and not test and _retryable(msg):
+            _log(f"ping failed, retrying in {RETRY_AFTER:g} s: {msg}")
+            time.sleep(RETRY_AFTER)
+            ok, msg = post()
         if ok:
             self.last_ok, self.last_error = time.time(), None
         else:
@@ -221,7 +233,9 @@ class Pusher:
             _log(f"ping failed: {msg}")
         return ok, ("Sent. Your iPhone should show it in a few seconds." if ok else msg)
 
-    def _send_builtin(self, s: dict, body: str) -> Tuple[bool, str]:
+    def _builtin_post(self, s: dict, body: str):
+        """Keep the message for the app to fetch (once, whatever the retries),
+        and return the call that wakes the app through ntfy.sh."""
         now = int(time.time())
         mid = "".join(secrets.choice(_ID_CHARS) for _ in range(12))
         with self._lock:
@@ -230,7 +244,7 @@ class Pusher:
                                    "title": TITLE, "message": body,
                                    "tags": ["clipboard"]})
         url = f"{UPSTREAM}/{topic_hash(self.base_url(), s['topic'])}"
-        return self._post(url, b"", {"X-Poll-ID": mid})
+        return lambda: self._post(url, b"", {"X-Poll-ID": mid})
 
     # -- built-in server: what the ntfy iOS app asks for --------------------
     def serve(self, path: str, query: str) -> Optional[Tuple[int, bytes, str]]:
@@ -267,6 +281,15 @@ class Pusher:
             self._timer = self._pending = None
 
 
+_UNREACHABLE = "Can't reach the server"
+
+
+def _retryable(msg: str) -> bool:
+    """A failure a second try a few seconds later can fix: no connection, a
+    timeout, or the server's own error (5xx). Not a refused token or topic."""
+    return msg.startswith(_UNREACHABLE) or msg.startswith("The server answered 5")
+
+
 def _http_post(url: str, body: bytes, headers: dict) -> Tuple[bool, str]:
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
@@ -283,4 +306,4 @@ def _http_post(url: str, body: bytes, headers: dict) -> Tuple[bool, str]:
         return False, f"The server answered {exc.code}."
     except (urllib.error.URLError, OSError) as exc:
         reason = getattr(exc, "reason", exc)
-        return False, f"Can't reach the server ({reason})."
+        return False, f"{_UNREACHABLE} ({reason})."

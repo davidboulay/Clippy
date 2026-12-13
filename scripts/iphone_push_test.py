@@ -211,6 +211,45 @@ check(fresh.settings()["topic"] == topic, "topic kept when turned off")
 B.stop()
 B.push = P
 
+# --- 4c. one retry for an automatic ping that couldn't get through ----------------
+push.RETRY_AFTER = 0.05
+answers = []
+
+
+def flaky_post(url, body, headers):
+    posted.append((url, body.decode(), dict(headers)))
+    return answers.pop(0)
+
+
+B.push = fresh
+fresh.configure(enabled=True, mode="builtin")
+fresh._post = flaky_post
+posted.clear()
+answers[:] = [(False, "Can't reach the server (timed out)."), (True, "ok")]
+ok, _m = fresh.send()
+check(ok and len(posted) == 2 and posted[0][2]["X-Poll-ID"] == posted[1][2]["X-Poll-ID"],
+      "timeout -> retried once, same message id")
+st_, body_ = 200, fresh.serve(f"/{topic}/json", "poll=1&since=all")[1]
+check(body_.count(b"\n") == 3, "a retried message is kept once (2 earlier + 1)")
+posted.clear()
+answers[:] = [(False, "Can't reach the server (x)."), (False, "Can't reach the server (y).")]
+ok, m = fresh.send()
+check(not ok and len(posted) == 2 and "(y)" in m, "fails twice -> gives up, says why")
+posted.clear()
+answers[:] = [(False, "The server answered 502.")] + [(True, "ok")]
+check(fresh.send()[0] and len(posted) == 2, "5xx -> retried")
+posted.clear()
+fresh.configure(url="https://ntfy.example/t", token="bad", enabled=True, mode="server")
+answers[:] = [(False, "The server refused the token (check it can write to this topic).")]
+ok, _m = fresh.send()
+check(not ok and len(posted) == 1, "refused token -> not retried")
+answers[:] = [(False, "Can't reach the server (x).")]
+posted.clear()
+ok, _m = fresh.send(test=True)
+check(not ok and len(posted) == 1, "a test isn't retried")
+fresh.configure(enabled=False, mode="builtin")
+B.push = P
+
 # --- 5. over IPC, as `clippy iphone push` uses it ---------------------------------------
 from clippy import daemon, ipc   # noqa: E402
 isrv = ipc.Server(handler=lambda c: None, query=daemon._sync_query(None, B))
