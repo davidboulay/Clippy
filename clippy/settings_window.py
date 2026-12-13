@@ -1239,41 +1239,82 @@ class SettingsWindow:
         # -- push: computer -> iPhone through an ntfy ping (clippy/push.py)
         pg = vbox()
         pg.pack_start(self._text(
-            "On every copy here, Clippy sends a short notification through "
-            "<b>ntfy</b>: <i>New clip on this computer</i>. An iPhone automation "
-            "on that notification runs <b>Get from Clippy</b>. Only the "
-            "notification goes through ntfy; the clip comes over your Wi‑Fi. "
-            "Nothing is sent for passwords."), False, False, 0)
+            "On every copy here, the free <b>ntfy</b> app on the iPhone shows "
+            "<i>New clip on this computer</i>, and an iPhone automation on that "
+            "notification runs <b>Get from Clippy</b>. The clip comes over your "
+            "Wi‑Fi. Nothing is sent for passwords."), False, False, 0)
+        sh["push_builtin"] = Gtk.RadioButton.new_with_label(
+            None, "This computer is the ntfy server (nothing else to install)")
+        sh["push_server"] = Gtk.RadioButton.new_with_label_from_widget(
+            sh["push_builtin"], "Use an ntfy server of my own")
+        pg.pack_start(sh["push_builtin"], False, False, 0)
+        pg.pack_start(sh["push_server"], False, False, 0)
+
+        # built-in: what to type in the ntfy app
+        bi = Gtk.Grid(column_spacing=10, row_spacing=8)
+        sh["push_bi_box"] = bi
+        sh["push_addr"], sh["push_topic"] = Gtk.Entry(hexpand=True), Gtk.Entry(hexpand=True)
+        for i, (label, entry) in enumerate((("Server", sh["push_addr"]),
+                                            ("Topic", sh["push_topic"]))):
+            lab = Gtk.Label(label=label, xalign=0.0)
+            lab.get_style_context().add_class("settings-label")
+            entry.set_editable(False)
+            bi.attach(lab, 0, i, 1, 1)
+            bi.attach(entry, 1, i, 1, 1)
+            bi.attach(self._button("Copy", lambda _b, e=entry: Gtk.Clipboard.get(
+                Gdk.SELECTION_CLIPBOARD).set_text(e.get_text(), -1)), 2, i, 1, 1)
+        pg.pack_start(bi, False, False, 0)
+
+        # own server: topic URL + token
         grid = Gtk.Grid(column_spacing=10, row_spacing=8)
+        sh["push_sv_box"] = grid
         for i, label in enumerate(("Topic address", "Access token")):
             lab = Gtk.Label(label=label, xalign=0.0)
             lab.get_style_context().add_class("settings-label")
             grid.attach(lab, 0, i, 1, 1)
         sh["push_url"] = Gtk.Entry(hexpand=True)
-        sh["push_url"].set_placeholder_text("https://ntfy.sh/your-topic")
+        sh["push_url"].set_placeholder_text("https://ntfy.example.com/your-topic")
         sh["push_token"] = Gtk.Entry(hexpand=True)
         sh["push_token"].set_visibility(False)
-        sh["push_token"].set_placeholder_text("Only for your own ntfy server")
+        sh["push_token"].set_placeholder_text("If your server needs one")
         grid.attach(sh["push_url"], 1, 0, 1, 1)
         grid.attach(sh["push_token"], 1, 1, 1, 1)
         pg.pack_start(grid, False, False, 0)
-        pg.pack_start(self._text(
-            "On ntfy.sh anyone who knows the topic can read it, so keep the random "
-            "name Clippy suggests. The notification never holds the clip."),
-            False, False, 0)
-        pg.pack_start(self._steps([
-            ("Install <b>ntfy</b> from the App Store and allow its notifications.",
-             None),
-            ("In ntfy, tap <b>+</b> and subscribe to the same topic. For your own "
-             "server, turn on <b>Use another server</b> and type its address; add "
-             "your user in ntfy's <b>Settings</b>.", None),
-            ("In the Shortcuts app, open <b>Automation</b>, tap <b>+</b> and choose "
-             "<b>Notification</b>. App: <b>ntfy</b>, Title contains <tt>Clippy</tt>. "
-             "Choose <b>Run Immediately</b>. Action: <b>Run Shortcut</b> › "
-             "<b>Get from Clippy</b>.", ["Shortcuts", "Automation", "+"]),
-            ("Click <b>Save and test</b>: the iPhone shows the notification, then "
-             "has this computer's clipboard.", None),
-        ]), False, False, 0)
+
+        def mode_changed(_w=None):
+            builtin = sh["push_builtin"].get_active()
+            sh["push_bi_box"].set_visible(builtin)
+            sh["push_sv_box"].set_visible(not builtin)
+            sh["push_steps_bi"].set_visible(builtin)
+            sh["push_steps_sv"].set_visible(not builtin)
+        sh["push_mode_changed"] = mode_changed
+        sh["push_builtin"].connect("toggled", mode_changed)
+
+        auto = ("In the Shortcuts app, open <b>Automation</b>, tap <b>+</b> and choose "
+                "<b>Notification</b>. App: <b>ntfy</b>, Title contains <tt>Clippy</tt>. "
+                "Choose <b>Run Immediately</b>. Action: <b>Run Shortcut</b> › "
+                "<b>Get from Clippy</b>. Name it <b>Automatic receive from Clippy</b>.")
+        sh["push_steps_bi"] = self._steps([
+            ("Install <b>ntfy</b> from the App Store and allow its notifications.", None),
+            ("In ntfy, tap <b>+</b>, type the <b>Topic</b> above, turn on <b>Use "
+             "another server</b> and type the <b>Server</b> above. No login.", None),
+            (auto, ["Shortcuts", "Automation", "+"]),
+            ("Click <b>Save and test</b>. It works while the iPhone is on the same "
+             "network as this computer; elsewhere nothing shows.", None),
+        ])
+        sh["push_steps_sv"] = self._steps([
+            ("Install <b>ntfy</b> from the App Store and allow its notifications.", None),
+            ("In ntfy, subscribe to the same topic on your server, and add your "
+             "user in ntfy's <b>Settings</b> if it needs one.", None),
+            (auto, ["Shortcuts", "Automation", "+"]),
+            ("Click <b>Save and test</b>.", None),
+        ])
+        for w in (sh["push_bi_box"], sh["push_sv_box"],
+                  sh["push_steps_bi"], sh["push_steps_sv"]):
+            w.show_all()          # children shown once, then the box
+            w.set_no_show_all(True)  # alone follows the mode
+        pg.pack_start(sh["push_steps_bi"], False, False, 0)
+        pg.pack_start(sh["push_steps_sv"], False, False, 0)
         sh["push_msg"] = self._text("")
         pg.pack_start(sh["push_msg"], False, False, 0)
         sh["push_off"] = self._button("Turn off", lambda _b: self._push_save(False))
@@ -1343,18 +1384,29 @@ class SettingsWindow:
         return getattr(bridge, "push", None)
 
     def _push_fill(self, sh):
-        """Saved topic and token, or a fresh random topic on ntfy.sh."""
-        import secrets
+        """Saved mode, address and token."""
         p = self._pusher()
-        cfg = p.settings() if p is not None else {"url": "", "token": "", "enabled": False}
-        sh["push_url"].set_text(cfg["url"] or f"https://ntfy.sh/clippy-{secrets.token_hex(8)}")
+        if p is None:
+            sh["push_mode_changed"]()
+            return
+        cfg = p.settings()
+        sh["push_server"].set_active(cfg["mode"] == "server")
+        sh["push_url"].set_text(cfg["url"])
         sh["push_token"].set_text(cfg["token"])
+        self._push_show_builtin(sh, p)
+        sh["push_mode_changed"]()
         sh["push_off"].set_no_show_all(True)
         sh["push_off"].set_visible(cfg["enabled"])
-        if p is not None and cfg["enabled"]:
+        if cfg["enabled"]:
             st = p.status()
             sh["push_msg"].set_text(f"On. Last problem: {st['last_error']}"
                                     if st["last_error"] else "On.")
+
+    @staticmethod
+    def _push_show_builtin(sh, p):
+        st = p.status()
+        sh["push_addr"].set_text(p.base_url())
+        sh["push_topic"].set_text(st.get("topic") or "Click Save and test to create it")
 
     def _push_save(self, enabled):
         sh, p = self._sheet, self._pusher()
@@ -1363,11 +1415,14 @@ class SettingsWindow:
         if p is None:
             sh["push_msg"].set_text("The iPhone bridge failed to start. Restart Clippy.")
             return
+        mode = "builtin" if sh["push_builtin"].get_active() else "server"
         try:
-            p.configure(sh["push_url"].get_text(), sh["push_token"].get_text(), enabled)
+            p.configure(sh["push_url"].get_text(), sh["push_token"].get_text(),
+                        enabled, mode)
         except ValueError as exc:
             sh["push_msg"].set_text(str(exc))
             return
+        self._push_show_builtin(sh, p)
         sh["push_off"].set_visible(enabled)
         if not enabled:
             sh["push_msg"].set_text("Off. Copies here are no longer announced.")

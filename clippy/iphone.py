@@ -895,6 +895,16 @@ def _make_handler(bridge: Bridge):
                 self._reply(200, str(int(time.time())).encode())
                 return
             if path not in (API + "/hello", API + "/clip"):
+                # The built-in ntfy server (clippy/push.py): only while it's on.
+                if bridge.push is not None and not path.startswith(API + "/"):
+                    if not source_allowed(self.client_address[0]):
+                        self._say(403, "Clippy: only devices on your local network can connect.")
+                        return
+                    query = self.path.split("?", 1)[1] if "?" in self.path else ""
+                    got = bridge.push.serve(path, query)
+                    if got is not None:
+                        self._reply(*got)
+                        return
                 self._say(404, "Clippy: unknown request. Update the shortcut.")
                 return
             pid = self._guard()

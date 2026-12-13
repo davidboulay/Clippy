@@ -65,11 +65,11 @@ check(push.check_url("ntfy.sh/clippy") is not None, "URL without scheme refused"
 check(push.check_url("https://ntfy.sh/") is not None, "URL without topic refused")
 check(push.check_url("https://ntfy.sh/a/b") is not None, "URL with a path refused")
 try:
-    P.configure("https://ntfy.sh/", "x")
+    P.configure("https://ntfy.sh/", "x", mode="server")
     check(False, "configure refuses a bad URL")
 except ValueError:
     check(True, "configure refuses a bad URL")
-P.configure("https://ntfy.example/clippy", "tk_secret", True)
+P.configure("https://ntfy.example/clippy", "tk_secret", True, mode="server")
 mode = stat.S_IMODE(os.stat(P._path).st_mode)
 check(mode == 0o600, f"settings file is 0600 ({oct(mode)})")
 check(P.status()["token_set"] and "tk_secret" not in json.dumps(P.status()),
@@ -87,9 +87,9 @@ def wait_posts(n, timeout=2.0):
 e1 = storage.add_text("hello from the laptop", "text/plain")
 check(not P.announce(e1), "no linked phone: no ping")
 B.add_phone("Test iPhone")
-P.configure("https://ntfy.example/clippy", "tk_secret", False)
+P.configure("https://ntfy.example/clippy", "tk_secret", False, mode="server")
 check(not P.announce(e1), "turned off: no ping")
-P.configure("https://ntfy.example/clippy", "tk_secret", True)
+P.configure("https://ntfy.example/clippy", "tk_secret", True, mode="server")
 
 B._note_received(storage.get(e1).hash)
 check(not P.announce(e1), "clip that came from the iPhone: no ping")
@@ -140,11 +140,11 @@ srv = ThreadingHTTPServer(("127.0.0.1", 0), Ntfy)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{srv.server_address[1]}"
 R = push.Pusher(B, path=os.path.join(state, "real.json"))
-R.configure(base + "/clippy", "good")
+R.configure(base + "/clippy", "good", mode="server")
 ok, msg = R.send(test=True)
 check(ok and seen and seen[-1][0] == "/clippy" and seen[-1][2] == "Clippy",
       f"real POST accepted ({msg})")
-R.configure(base + "/clippy", "bad")
+R.configure(base + "/clippy", "bad", mode="server")
 ok, msg = R.send()
 check(not ok and "token" in msg and R.status()["last_error"] == msg,
       f"403 -> {msg}")
@@ -153,15 +153,73 @@ srv.server_close()
 ok, msg = R.send()
 check(not ok and msg.startswith("Can't reach"), f"server down -> {msg}")
 
+# --- 4b. built-in ntfy server (one device: Clippy is the server) -------------------
+import hashlib, urllib.request, urllib.error   # noqa: E401,E402
+check(push.topic_hash("https://example.com/", "alerts") ==
+      hashlib.sha256(b"https://example.com/alerts").hexdigest(),
+      "topic hash = sha256(base/topic), trailing slash dropped (as the iOS app)")
+st2 = tempfile.mkdtemp()
+fresh = push.Pusher(B, path=os.path.join(st2, "p.json"), post=fake_post)
+check(fresh.settings()["mode"] == "builtin", "a new install defaults to the built-in server")
+check(P.settings()["mode"] == "server", "a file with a server URL stays in server mode")
+legacy = os.path.join(st2, "legacy.json")
+open(legacy, "w").write('{"url": "https://ntfy.example/x", "enabled": true}')
+check(push.Pusher(B, path=legacy).settings()["mode"] == "server",
+      "pre-builtin settings file reads as server mode")
+
+B.push = fresh
+B.start()
+port = B.port
+fresh.configure(enabled=True, mode="builtin")
+topic = fresh.settings()["topic"]
+check(topic.startswith("clippy-") and len(topic) == 23, f"random topic ({topic})")
+
+
+def get(path):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
+st, body = get(f"/{topic}/auth")
+check(st == 200 and json.loads(body)["success"] is True, "app's auth check -> success")
+check(get("/other-topic/json?poll=1")[0] == 404, "another topic -> 404")
+posted.clear()
+ok, msg = fresh.send(test=True)
+url, body0, headers = posted[-1]
+check(ok and url == "https://ntfy.sh/" + push.topic_hash(fresh.base_url(), topic),
+      "wake-up goes to ntfy.sh/<hash of our topic URL>")
+check(body0 == "" and headers.get("X-Poll-ID") and "Title" not in headers,
+      "wake-up carries only the message id, no text")
+mid = headers["X-Poll-ID"]
+st, body = get(f"/{topic}/json?poll=1&id={mid}")
+m = json.loads(body.strip())
+check(st == 200 and m["id"] == mid and m["title"] == "Clippy" and m["event"] == "message"
+      and m["topic"] == topic and m["message"].startswith("Test from XPS"),
+      "app fetches the message by id")
+fresh.send()
+st, body = get(f"/{topic}/json?poll=1&since={mid}")
+lines = [json.loads(x) for x in body.splitlines()]
+check(len(lines) == 1 and lines[0]["message"] == "New clip on XPS", "since=<id> -> newer only")
+st, body = get(f"/{topic}/json?poll=1&since=all")
+check(len(body.splitlines()) == 2, "since=all -> both")
+fresh.configure(enabled=False)
+check(get(f"/{topic}/auth")[0] == 404, "turned off -> the ntfy paths are 404")
+check(fresh.settings()["topic"] == topic, "topic kept when turned off")
+B.stop()
+B.push = P
+
 # --- 5. over IPC, as `clippy iphone push` uses it ---------------------------------------
 from clippy import daemon, ipc   # noqa: E402
 isrv = ipc.Server(handler=lambda c: None, query=daemon._sync_query(None, B))
 isrv.start()
-reply = ipc.send('iphone-push-set {"url": "https://ntfy.example/other"}')
+reply = ipc.send('iphone-push-set {"url": "https://ntfy.example/other", "mode": "server"}')
 data = json.loads(reply)
 check(data["url"].endswith("/other") and data["token_set"],
       "set over IPC changes the URL and keeps the token")
-check(ipc.send('iphone-push-set {"url": "nope"}').startswith("err"),
+check(ipc.send('iphone-push-set {"url": "nope", "mode": "server"}').startswith("err"),
       "bad URL over IPC -> err")
 posted.clear()
 check(ipc.send("iphone-push-test").startswith("ok "), "test over IPC")

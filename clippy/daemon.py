@@ -537,7 +537,7 @@ def _push_query(pusher, cmd, arg):
             cur = pusher.settings()
             pusher.configure(req.get("url", cur["url"]),
                              req["token"] if "token" in req else cur["token"],
-                             bool(req.get("enabled", True)))
+                             bool(req.get("enabled", True)), req.get("mode"))
         except (ValueError, TypeError) as exc:
             return f"err {exc}"
         return json.dumps(pusher.status())

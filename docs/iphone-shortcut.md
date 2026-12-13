@@ -252,20 +252,26 @@ Clippy sends nothing for a clip a password manager marked as sensitive, nothing
 for a clip that came from the iPhone or that the iPhone just fetched, and only
 one ping for a quick series of copies.
 
-1. On the computer: *Settings → iOS sync → Get every copy automatically*, or
-   `clippy iphone push set https://ntfy.sh/<random topic>` (a server of your
-   own: add `--token -` and type the token). `clippy iphone push test` sends a
-   test.
-2. On the iPhone: install **ntfy** and subscribe to the same topic. For your
-   own server, set its address and add your user in ntfy's Settings. The
-   server needs `upstream-base-url: "https://ntfy.sh"` or iOS gets the
-   notification late.
+1. On the computer: *Settings → iOS sync → Get every copy automatically*.
+   By default **this computer is the ntfy server**: nothing else to install
+   (`clippy iphone push builtin`; `clippy iphone push status` shows the
+   server and topic). Clippy answers the ntfy app on the bridge port, and
+   wakes it through ntfy.sh with an empty request to
+   `https://ntfy.sh/<sha256 of "server/topic">` (as any self-hosted ntfy
+   does): ntfy.sh never sees the text. Or use a server of your own:
+   `clippy iphone push set https://ntfy.example.com/<topic> --token -`.
+   `clippy iphone push test` sends a test.
+2. On the iPhone: install **ntfy**, tap **+**, type the topic, turn on *Use
+   another server* and type the server (`http://clippy-xxxxxx.local:47824`
+   for the built-in one; no login). An own server needs
+   `upstream-base-url: "https://ntfy.sh"` or iOS gets the notification late.
 3. Shortcuts → Automation → **+** → *Notification* → App = ntfy, Title
    contains `Clippy` → *Run Immediately* → **Run Shortcut** *Get from Clippy*.
 
-Away from home the notification still arrives and Get from Clippy fails with
-"couldn't connect". Add the `clippy-near-laptop.txt` check above to the
-automation if that bothers you.
+With the built-in server, away from the computer's network the ntfy app can't
+fetch the message, so nothing shows and nothing runs. With a server reachable
+from anywhere, the notification arrives and Get from Clippy fails with
+"couldn't connect": add the `clippy-near-laptop.txt` check above.
 
 ## 6. When something fails
 
