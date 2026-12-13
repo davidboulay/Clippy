@@ -1298,7 +1298,10 @@ class SettingsWindow:
             ("Install <b>ntfy</b> from the App Store and allow its notifications.", None),
             ("In ntfy, tap <b>+</b>, type the <b>Topic</b> above, turn on <b>Use "
              "another server</b> and type the <b>Server</b> above. No login.", None),
-            (auto, ["Shortcuts", "Automation", "+"]),
+            ("Scan this code with the Camera and tap <b>Add Shortcut</b>: it runs "
+             "<b>Get from Clippy</b> when the ntfy notification arrives. In "
+             "Shortcuts › Automation, check that <b>Confirm Before Run</b> is off.",
+             None),
             ("Click <b>Save and test</b>. It works while the iPhone is on the same "
              "network as this computer; elsewhere nothing shows.", None),
         ])
@@ -1309,6 +1312,11 @@ class SettingsWindow:
             (auto, ["Shortcuts", "Automation", "+"]),
             ("Click <b>Save and test</b>.", None),
         ])
+        name6, url6 = iphone.SHORTCUTS[5]
+        cell6 = self._qr_cell(name6, url6, 6, scale=3)
+        cell6.set_halign(Gtk.Align.CENTER)
+        sh["push_steps_bi"].pack_start(cell6, False, False, 0)
+        sh["push_steps_bi"].reorder_child(cell6, 3)   # right under step 3
         for w in (sh["push_bi_box"], sh["push_sv_box"],
                   sh["push_steps_bi"], sh["push_steps_sv"]):
             w.show_all()          # children shown once, then the box

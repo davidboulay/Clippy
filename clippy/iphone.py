@@ -74,6 +74,11 @@ SHORTCUTS = (
     ("Get from Clippy", "https://www.icloud.com/shortcuts/2e5b79548ea84fbfac0d9c4943f5b3e8"),
     ("Automatic send with the Clip app",
      "https://www.icloud.com/shortcuts/3e02756907c547208967fb9997734920"),
+    # Computer -> iPhone (clippy/push.py): on an ntfy notification titled
+    # "Clippy", run Get from Clippy. No Wi-Fi check: with the built-in server
+    # the notification only arrives where the computer is reachable.
+    ("Automatic receive from Clippy",
+     "https://www.icloud.com/shortcuts/8977b804a676426db8616c0311412e71"),
 )
 CLOCK_WINDOW = 90          # seconds of clock difference accepted
 _REPLAY_KEEP = 2 * CLOCK_WINDOW + 10
