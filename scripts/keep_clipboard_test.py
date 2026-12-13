@@ -174,14 +174,16 @@ def test_hook():
     print("_store hook")
     check("nil -> _lost only", run_store("nil", 5), ["_lost nil"])
     check("clear -> _lost only", run_store("clear", 5), ["_lost clear"])
-    check("data -> current, refresh, broadcast", run_store("data", 5),
-          ["_current 5", "refresh", "_broadcast 5"])
+    check("data -> current, refresh, broadcast, iPhone announce", run_store("data", 5),
+          ["_current 5", "refresh", "_broadcast 5", "iphone-announce 5"])
     check("old wl-paste (unset) behaves as data", run_store(None, 5),
-          ["_current 5", "refresh", "_broadcast 5"])
+          ["_current 5", "refresh", "_broadcast 5", "iphone-announce 5"])
     check("uncaptured -> forget", run_store("data", None), ["_forget uncaptured"])
     sent = run_store("sensitive", 6)
     check("sensitive: forget after current",
           sent.index("_forget sensitive") > sent.index("_current 6"), True)
+    check("sensitive: never announced to the iPhone",
+          any(c.startswith("iphone-announce") for c in sent), False)
 
 
 def main():

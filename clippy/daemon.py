@@ -475,6 +475,11 @@ def _make_bridge(engine):
         print(f"clippy: iPhone bridge unavailable ({exc})", file=sys.stderr)
         return None
     try:
+        from . import push
+        bridge.push = push.Pusher(bridge)
+    except Exception as exc:
+        print(f"clippy: iPhone push unavailable ({exc})", file=sys.stderr)
+    try:
         bridge.ensure_running()
     except OSError as exc:
         # Port taken: keep the bridge object so `clippy iphone list` can say so.
@@ -500,6 +505,8 @@ def _iphone_query(bridge, cmd, arg):
         return json.dumps(rec)
     if cmd == "iphone-list":
         return json.dumps(bridge.status())
+    if cmd.startswith("iphone-push") or cmd == "iphone-announce":
+        return _push_query(bridge.push, cmd, arg)
     if cmd == "iphone-link":
         try:
             return json.dumps({"link": bridge.link_text(arg.strip())})
@@ -513,6 +520,31 @@ def _iphone_query(bridge, cmd, arg):
             bridge.stop()
         return json.dumps({"removed": name})
     return "err"
+
+
+def _push_query(pusher, cmd, arg):
+    """IPC commands for the computer → iPhone ping (clippy/push.py)."""
+    import json
+    if pusher is None:
+        return "err iPhone push is unavailable (see the daemon's output)"
+    if cmd == "iphone-announce":
+        return "ok" if pusher.announce(arg.strip()) else "ok skipped"
+    if cmd == "iphone-push-status":
+        return json.dumps(pusher.status())
+    if cmd == "iphone-push-set":
+        try:
+            req = json.loads(arg or "{}")
+            cur = pusher.settings()
+            pusher.configure(req.get("url", cur["url"]),
+                             req["token"] if "token" in req else cur["token"],
+                             bool(req.get("enabled", True)), req.get("mode"))
+        except (ValueError, TypeError) as exc:
+            return f"err {exc}"
+        return json.dumps(pusher.status())
+    if cmd == "iphone-push-test":
+        ok, msg = pusher.send(test=True)
+        return ("ok " if ok else "err ") + msg
+    return "err unknown command"
 
 
 def _sync_query(engine, bridge=None):
@@ -575,6 +607,8 @@ def _run_headless(engine, bridge=None) -> int:
             eid = capture_current()
             if eid and engine is not None:
                 engine.broadcast_id(eid)
+            if eid and bridge is not None and bridge.push is not None:
+                bridge.push.announce(eid)
         except Exception:
             pass
 

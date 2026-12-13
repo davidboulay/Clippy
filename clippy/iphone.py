@@ -74,6 +74,11 @@ SHORTCUTS = (
     ("Get from Clippy", "https://www.icloud.com/shortcuts/2e5b79548ea84fbfac0d9c4943f5b3e8"),
     ("Automatic send with the Clip app",
      "https://www.icloud.com/shortcuts/3e02756907c547208967fb9997734920"),
+    # Computer -> iPhone (clippy/push.py): on an ntfy notification titled
+    # "Clippy", run Get from Clippy. No Wi-Fi check: with the built-in server
+    # the notification only arrives where the computer is reachable.
+    ("Automatic receive from Clippy",
+     "https://www.icloud.com/shortcuts/b0b09c93f7f647399282a9aa813eee5c"),
 )
 CLOCK_WINDOW = 90          # seconds of clock difference accepted
 _REPLAY_KEEP = 2 * CLOCK_WINDOW + 10
@@ -200,6 +205,9 @@ class Bridge:
         self._phones: Dict[str, dict] = self._load()
         self._replay: Dict[str, float] = {}
         self._given: Dict[str, float] = {}
+        self._received: Dict[str, float] = {}
+        # Computer → iPhone pings (clippy/push.py); set by the daemon.
+        self.push = None
         self._server: Optional[ThreadingHTTPServer] = None
         self._zc = None
         self._info = None
@@ -359,13 +367,29 @@ class Bridge:
 
     # -- echo -----------------------------------------------------------------
     def _note_given(self, h: Optional[str]) -> None:
+        self._note(self._given, h)
+
+    def _note_received(self, h: Optional[str]) -> None:
+        self._note(self._received, h)
+
+    def _note(self, table: Dict[str, float], h: Optional[str]) -> None:
         if not h:
             return
         now = time.time()
         with self._lock:
-            for k in [k for k, t in self._given.items() if now - t > _GIVEN_TTL]:
-                self._given.pop(k, None)
-            self._given[h] = now
+            for k in [k for k, t in table.items() if now - t > _GIVEN_TTL]:
+                table.pop(k, None)
+            table[h] = now
+
+    def phone_has(self, h: Optional[str]) -> bool:
+        """True if the iPhone sent us this clip, or just got it from us:
+        no point telling it about it (clippy/push.py)."""
+        if not h:
+            return False
+        now = time.time()
+        with self._lock:
+            return any(now - t.get(h, -1e18) <= _GIVEN_TTL
+                       for t in (self._given, self._received))
 
     def is_echo(self, h: str, kind: str) -> bool:
         """True if the phone is sending back what we gave it, or what is
@@ -412,6 +436,7 @@ class Bridge:
                     raise Refused(400, "Clippy: the clipboard was empty. Nothing sent.")
                 h = hashlib.sha256(text.encode("utf-8")).hexdigest()
                 if self.is_echo(h, "text"):
+                    self._note_received(h)
                     self._record(pid, "sent text (already here)")
                     return f"Already on {machine} ✓"
                 eid = storage.add_text(text, "text/plain")
@@ -429,6 +454,7 @@ class Bridge:
                     raise Refused(415, "Clippy: that image format isn't supported.",
                                   f"unreadable image ({ctype or 'no type'})")
                 if self.is_echo(digest, "image"):
+                    self._note_received(digest)
                     self._record(pid, "sent an image (already here)")
                     return f"Already on {machine} ✓"
                 data, mime = from_heic(data, mime)
@@ -441,6 +467,7 @@ class Bridge:
                 return f"Image sent to {machine} ✓"
 
             if self.is_echo(digest, "file"):
+                self._note_received(digest)
                 self._record(pid, "sent a file (already here)")
                 return f"Already on {machine} ✓"
             from .sync import _name_with_ext
@@ -467,6 +494,13 @@ class Bridge:
                 pass
 
     def _stored(self, eid) -> None:
+        # The stored hash, not the upload's: a HEIC photo is stored converted.
+        try:
+            entry = storage.get(int(eid)) if eid else None
+        except Exception:
+            entry = None
+        if entry is not None:
+            self._note_received(entry.hash)
         if eid and self.on_stored is not None:
             try:
                 self.on_stored(int(eid))
@@ -866,6 +900,21 @@ def _make_handler(bridge: Bridge):
                 self._reply(200, str(int(time.time())).encode())
                 return
             if path not in (API + "/hello", API + "/clip"):
+                # The built-in ntfy server (clippy/push.py): only while it's on.
+                if bridge.push is not None and not path.startswith(API + "/"):
+                    if not source_allowed(self.client_address[0]):
+                        self._say(403, "Clippy: only devices on your local network can connect.")
+                        return
+                    query = self.path.split("?", 1)[1] if "?" in self.path else ""
+                    got = bridge.push.serve(path, query)
+                    if got is not None:
+                        # One line per ntfy app request: the only way to tell
+                        # "push never woke the app" from "it couldn't reach us".
+                        n = got[1].count(b"\n") if path.endswith("/json") else 0
+                        _log(f"ntfy app {path.rsplit('/', 1)[-1]} from "
+                             f"{self.client_address[0]}: {n} message(s)")
+                        self._reply(*got)
+                        return
                 self._say(404, "Clippy: unknown request. Update the shortcut.")
                 return
             pid = self._guard()

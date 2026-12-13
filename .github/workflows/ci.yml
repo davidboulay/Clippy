@@ -81,6 +81,9 @@ jobs:
       - name: iPhone bridge self-test
         run: PYTHONPATH=. python scripts/iphone_bridge_test.py
 
+      - name: iPhone push self-test
+        run: PYTHONPATH=. python scripts/iphone_push_test.py
+
       - name: Sync core self-test
         run: PYTHONPATH=. python scripts/sync_selftest.py
 

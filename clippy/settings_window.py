@@ -781,12 +781,18 @@ class SettingsWindow:
                   sized(self._button("Show the steps",
                                      lambda _b: self._open_sheet("sbt", direct=True))),
                   icon="clippy-backtap-symbolic")
-        self._row(auto, "Send every copy automatically",
-                  "Whatever you copy on the iPhone arrives here, on any Wi‑Fi this "
-                  "computer is on. Needs the free Clip app and shortcut 5.",
+        self._row(auto, "Every iPhone copy arrives here",
+                  "Copy on the iPhone, paste here, on any Wi‑Fi this computer is "
+                  "on. Needs the free Clip app and shortcut 5.",
                   sized(self._button("Set up…",
                                      lambda _b: self._open_sheet("s3a", direct=True))),
                   icon="clippy-autosend-symbolic")
+        self._row(auto, "Every copy here arrives on the iPhone",
+                  "Copy here, paste on the iPhone a few seconds later, while it is "
+                  "on this computer's network. Needs the free ntfy app and shortcut 6.",
+                  sized(self._button("Set up…",
+                                     lambda _b: self._open_sheet("push", direct=True))),
+                  icon="clippy-autoreceive-symbolic")
         self._row(auto, "Also when this computer uses your iPhone's hotspot",
                   "Copies are sent automatically even when the iPhone isn't on "
                   "Wi‑Fi. Needs two iPhone automations that detect this computer "
@@ -1103,7 +1109,7 @@ class SettingsWindow:
             self._button("Show the steps", lambda _b: self._sheet_go("sbt")),
             tag="Optional"), False, False, 0)
         linked.pack_start(self._mini_card(
-            "Send every copy automatically",
+            "Every iPhone copy arrives here",
             "Everything you copy on the iPhone arrives here by itself. Needs the "
             "free Clip app.",
             self._button("Set up…", lambda _b: self._sheet_go("s3a")),
@@ -1230,6 +1236,103 @@ class SettingsWindow:
                                         "primary-btn"),))
         stack.add_named(tet, "tether")
 
+        # -- push: computer -> iPhone through an ntfy ping (clippy/push.py)
+        pg = vbox()
+        pg.pack_start(self._text(
+            "On every copy here, the free <b>ntfy</b> app on the iPhone shows "
+            "<i>New clip on this computer</i>, and an iPhone automation on that "
+            "notification runs <b>Get from Clippy</b>. The clip comes over your "
+            "Wi‑Fi. Nothing is sent for passwords."), False, False, 0)
+        sh["push_builtin"] = Gtk.RadioButton.new_with_label(
+            None, "This computer is the ntfy server (nothing else to install)")
+        sh["push_server"] = Gtk.RadioButton.new_with_label_from_widget(
+            sh["push_builtin"], "Use an ntfy server of my own")
+        pg.pack_start(sh["push_builtin"], False, False, 0)
+        pg.pack_start(sh["push_server"], False, False, 0)
+
+        # built-in: what to type in the ntfy app
+        bi = Gtk.Grid(column_spacing=10, row_spacing=8)
+        sh["push_bi_box"] = bi
+        sh["push_addr"], sh["push_topic"] = Gtk.Entry(hexpand=True), Gtk.Entry(hexpand=True)
+        for i, (label, entry) in enumerate((("Server", sh["push_addr"]),
+                                            ("Topic", sh["push_topic"]))):
+            lab = Gtk.Label(label=label, xalign=0.0)
+            lab.get_style_context().add_class("settings-label")
+            entry.set_editable(False)
+            bi.attach(lab, 0, i, 1, 1)
+            bi.attach(entry, 1, i, 1, 1)
+            bi.attach(self._button("Copy", lambda _b, e=entry: Gtk.Clipboard.get(
+                Gdk.SELECTION_CLIPBOARD).set_text(e.get_text(), -1)), 2, i, 1, 1)
+        pg.pack_start(bi, False, False, 0)
+
+        # own server: topic URL + token
+        grid = Gtk.Grid(column_spacing=10, row_spacing=8)
+        sh["push_sv_box"] = grid
+        for i, label in enumerate(("Topic address", "Access token")):
+            lab = Gtk.Label(label=label, xalign=0.0)
+            lab.get_style_context().add_class("settings-label")
+            grid.attach(lab, 0, i, 1, 1)
+        sh["push_url"] = Gtk.Entry(hexpand=True)
+        sh["push_url"].set_placeholder_text("https://ntfy.example.com/your-topic")
+        sh["push_token"] = Gtk.Entry(hexpand=True)
+        sh["push_token"].set_visibility(False)
+        sh["push_token"].set_placeholder_text("If your server needs one")
+        grid.attach(sh["push_url"], 1, 0, 1, 1)
+        grid.attach(sh["push_token"], 1, 1, 1, 1)
+        pg.pack_start(grid, False, False, 0)
+
+        def mode_changed(_w=None):
+            builtin = sh["push_builtin"].get_active()
+            sh["push_bi_box"].set_visible(builtin)
+            sh["push_sv_box"].set_visible(not builtin)
+            sh["push_steps_bi"].set_visible(builtin)
+            sh["push_steps_sv"].set_visible(not builtin)
+        sh["push_mode_changed"] = mode_changed
+        sh["push_builtin"].connect("toggled", mode_changed)
+
+        auto = ("In the Shortcuts app, open <b>Automation</b>, tap <b>+</b> and choose "
+                "<b>Notification</b>. App: <b>ntfy</b>, Title contains <tt>Clippy</tt>. "
+                "Choose <b>Run Immediately</b>. Action: <b>Run Shortcut</b> › "
+                "<b>Get from Clippy</b>. Name it <b>Automatic receive from Clippy</b>.")
+        sh["push_steps_bi"] = self._steps([
+            ("Install <b>ntfy</b> from the App Store and allow its notifications.", None),
+            ("In ntfy, tap <b>+</b>, type the <b>Topic</b> above, turn on <b>Use "
+             "another server</b> and type the <b>Server</b> above. No login.", None),
+            ("Scan this code with the Camera and tap <b>Add Shortcut</b>: it runs "
+             "<b>Get from Clippy</b> when the ntfy notification arrives. In "
+             "Shortcuts › Automation, check that <b>Confirm Before Run</b> is off.",
+             None),
+            ("Click <b>Save and test</b>. It works while the iPhone is on the same "
+             "network as this computer; elsewhere nothing shows.", None),
+        ])
+        sh["push_steps_sv"] = self._steps([
+            ("Install <b>ntfy</b> from the App Store and allow its notifications.", None),
+            ("In ntfy, subscribe to the same topic on your server, and add your "
+             "user in ntfy's <b>Settings</b> if it needs one.", None),
+            (auto, ["Shortcuts", "Automation", "+"]),
+            ("Click <b>Save and test</b>.", None),
+        ])
+        name6, url6 = iphone.SHORTCUTS[5]
+        cell6 = self._qr_cell(name6, url6, 6, scale=3)
+        cell6.set_halign(Gtk.Align.CENTER)
+        sh["push_steps_bi"].pack_start(cell6, False, False, 0)
+        sh["push_steps_bi"].reorder_child(cell6, 3)   # right under step 3
+        for w in (sh["push_bi_box"], sh["push_sv_box"],
+                  sh["push_steps_bi"], sh["push_steps_sv"]):
+            w.show_all()          # children shown once, then the box
+            w.set_no_show_all(True)  # alone follows the mode
+        pg.pack_start(sh["push_steps_bi"], False, False, 0)
+        pg.pack_start(sh["push_steps_sv"], False, False, 0)
+        sh["push_msg"] = self._text("")
+        pg.pack_start(sh["push_msg"], False, False, 0)
+        sh["push_off"] = self._button("Turn off", lambda _b: self._push_save(False))
+        footer(pg, left=(sh["push_off"],),
+               right=(self._button("Save and test", lambda _b: self._push_save(True)),
+                      self._button("Done", lambda _b: self._sheet_close(),
+                                   "primary-btn")))
+        stack.add_named(pg, "push")
+        self._push_fill(sh)
+
         # -- s3b: shortcut 5
         s3b = vbox()
         s3b.pack_start(self._text(
@@ -1267,9 +1370,10 @@ class SettingsWindow:
         sh["stack"].set_visible_child_name(step)
         n = {"s1": 1, "s2": 2}.get(step, 3)
         titles = {"s1": "Add an iPhone", "s2": "Link it",
-                  "s3a": "Send every copy automatically",
-                  "s3b": "Send every copy automatically",
+                  "s3a": "Every iPhone copy arrives here",
+                  "s3b": "Every iPhone copy arrives here",
                   "sbt": "Set up Back Tap",
+                  "push": "Every copy here arrives on the iPhone",
                   "tether": "When this computer uses the iPhone's hotspot"}
         title = titles[step]
         if sh["existing"] and step == "s2":
@@ -1282,6 +1386,62 @@ class SettingsWindow:
         sh["back3a"].set_visible(not sh["direct"])
         sh["backbt"].set_visible(not sh["direct"])
         self._sheet_state()
+
+    def _pusher(self):
+        bridge = getattr(self._controller, "bridge", None)
+        return getattr(bridge, "push", None)
+
+    def _push_fill(self, sh):
+        """Saved mode, address and token."""
+        p = self._pusher()
+        if p is None:
+            sh["push_mode_changed"]()
+            return
+        cfg = p.settings()
+        sh["push_server"].set_active(cfg["mode"] == "server")
+        sh["push_url"].set_text(cfg["url"])
+        sh["push_token"].set_text(cfg["token"])
+        self._push_show_builtin(sh, p)
+        sh["push_mode_changed"]()
+        sh["push_off"].set_no_show_all(True)
+        sh["push_off"].set_visible(cfg["enabled"])
+        if cfg["enabled"]:
+            st = p.status()
+            sh["push_msg"].set_text(f"On. Last problem: {st['last_error']}"
+                                    if st["last_error"] else "On.")
+
+    @staticmethod
+    def _push_show_builtin(sh, p):
+        st = p.status()
+        sh["push_addr"].set_text(p.base_url())
+        sh["push_topic"].set_text(st.get("topic") or "Click Save and test to create it")
+
+    def _push_save(self, enabled):
+        sh, p = self._sheet, self._pusher()
+        if sh is None:
+            return
+        if p is None:
+            sh["push_msg"].set_text("The iPhone bridge failed to start. Restart Clippy.")
+            return
+        mode = "builtin" if sh["push_builtin"].get_active() else "server"
+        try:
+            p.configure(sh["push_url"].get_text(), sh["push_token"].get_text(),
+                        enabled, mode)
+        except ValueError as exc:
+            sh["push_msg"].set_text(str(exc))
+            return
+        self._push_show_builtin(sh, p)
+        sh["push_off"].set_visible(enabled)
+        if not enabled:
+            sh["push_msg"].set_text("Off. Copies here are no longer announced.")
+            return
+        sh["push_msg"].set_text("Sending a test…")
+
+        def work():
+            ok, msg = p.send(test=True)
+            GLib.idle_add(lambda: (self._sheet is sh and sh["push_msg"].set_text(
+                ("✓ " if ok else "✗ ") + msg)) and False)
+        threading.Thread(target=work, daemon=True).start()
 
     def _sheet_pill(self, state, text):
         """The link status: pending (amber, pulsing), linked (green), problem (red)."""
