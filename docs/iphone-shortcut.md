@@ -249,8 +249,21 @@ computer copied something", so Clippy sends a notification instead: on every
 copy here it posts *New clip on <computer>* (title `Clippy`) to an ntfy topic.
 Only that sentence goes through ntfy; the clip still comes over the LAN.
 Clippy sends nothing for a clip a password manager marked as sensitive, nothing
-for a clip that came from the iPhone or that the iPhone just fetched, and only
-one ping for a quick series of copies.
+for a clip that came from the iPhone or that the iPhone just fetched, and nothing
+for a clip from an app excluded with *Save, but don't sync*. Pings are at least
+20 seconds apart: one ping announces every copy made since the last one.
+ntfy.sh limits how many requests one internet address sends in a day. When it
+refuses (*Too many notifications today*), Clippy stops pinging for an hour; the
+clips still wait for the app, so pulling down in the ntfy app shows them. A
+**Send test** that gets through ends the pause.
+
+An **ntfy.sh token** is optional: notifications work without one. The limit
+above is per internet address, so every device at home shares it. With the
+access token of an ntfy.sh account (*ntfy.sh › Account › Access tokens*) in
+*Settings → iOS sync*, or `clippy iphone push builtin --token -`, Clippy sends
+it with the wake-up, as a self-hosted ntfy does with `upstream-access-token`,
+and ntfy.sh counts the wake-ups against that account instead. Paid ntfy.sh
+plans have higher limits. The clip still comes over the LAN only.
 
 1. On the computer: *Settings → iOS sync → Every copy here arrives on the iPhone*.
    By default **this computer is the ntfy server**: nothing else to install
