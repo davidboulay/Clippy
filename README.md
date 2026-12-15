@@ -389,16 +389,19 @@ through a cloud.
 
    <img src="docs/screenshot-ios-link.png" width="480" alt="The link step: an animated phone scanning a code, the link code, and an amber Waiting for the iPhone status">
 
+4. Set up **Back Tap**. Without it, each send or get means opening the
+   Shortcuts app. In iOS **Settings → Accessibility → Touch → Back Tap**, set
+   **Double Tap** to *Send to Clippy* and **Triple Tap** to *Get from Clippy*.
+   Clippy shows these steps after the link. On an iPad, or an iPhone without
+   Back Tap, run the two shortcuts from Control Center, the Action button or a
+   Home Screen widget.
+
 ### Send and get clips
 
-The shortcuts work from the Shortcuts app as soon as the device is linked.
-Three optional ways make it faster. Clippy shows the steps for each one on the
-iOS sync page.
+Tap the back of the iPhone twice to send its clipboard to the computer, three
+times to get the computer's latest clip. Two optional extras make it
+automatic. Clippy shows the steps for each one on the iOS sync page.
 
-- **Back Tap** (iPhone): in iOS **Settings → Accessibility → Touch → Back
-  Tap**, set **Double Tap** to *Send to Clippy* and **Triple Tap** to *Get
-  from Clippy*. On an iPad, run the two shortcuts from a widget or the Home
-  Screen.
 - **Every copy, automatically** (optional): this needs the free
   [Clip](https://altstore.io/) app on iOS 27 or later, from AltStore
   (recommended) or as a TestFlight beta. In Clippy, click **Set up…** on the

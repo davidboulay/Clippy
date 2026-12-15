@@ -751,6 +751,16 @@ class SettingsWindow:
         conn = self._card(page, "Connection")
         self._iphone_where = self._row(conn, "This computer", " ")
 
+        # Part of the setup, not optional: without it, sending or getting a
+        # clip means opening the Shortcuts app every time.
+        quick = self._card(page, "Send and get")
+        self._row(quick, "Back Tap",
+                  "Tap the back of the iPhone twice to send, three times to get. "
+                  "On an iPad: Control Center or a widget.",
+                  self._button("Show the steps",
+                               lambda _b: self._open_sheet("sbt", direct=True)),
+                  icon="clippy-backtap-symbolic")
+
         # Optional and secondary: hidden until a device is linked, and drawn
         # apart from the main setup (no card fill, a dashed edge, a pill).
         opt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -760,7 +770,7 @@ class SettingsWindow:
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         head.get_style_context().add_class("card-heading")
         head.get_style_context().add_class("optional-heading")
-        hl = Gtk.Label(label="Faster ways to send and get", xalign=0.0)
+        hl = Gtk.Label(label="Automatic sending", xalign=0.0)
         head.pack_start(hl, False, False, 0)
         pill = Gtk.Label(label="Optional")
         pill.get_style_context().add_class("pill")
@@ -776,11 +786,6 @@ class SettingsWindow:
         def sized(btn):
             same.add_widget(btn)
             return btn
-        self._row(auto, "Back Tap",
-                  "Tap the back of the iPhone twice to send, three times to get.",
-                  sized(self._button("Show the steps",
-                                     lambda _b: self._open_sheet("sbt", direct=True))),
-                  icon="clippy-backtap-symbolic")
         self._row(auto, "Every iPhone copy arrives here",
                   "Copy on the iPhone, paste here, on any Wi‑Fi this computer is "
                   "on. Needs the free Clip app and shortcut 5.",
@@ -815,8 +820,9 @@ class SettingsWindow:
         return btn
 
     # -- Add iPhone sheet ---------------------------------------------------
-    # s1 install the four shortcuts -> s2 link (Cancel until linked, then
-    # Done) -> optional s3a install Clip -> s3b scan shortcut 5.
+    # s1 install the four shortcuts -> s2 link (Cancel until linked) -> sbt
+    # Back Tap (part of the setup) -> optional s3a install Clip -> s3b scan
+    # shortcut 5.
     def _qr_cell(self, name, url, number, scale=3):
         cell = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         pix = _qr_pixbuf(url, scale=scale)
@@ -1099,21 +1105,10 @@ class SettingsWindow:
         s2.pack_start(sh["copy"], False, False, 0)
         linked = vbox()
         linked.pack_start(self._text(
-            "You can now run <b>Send to Clippy</b> and <b>Get from Clippy</b> in the "
-            "Shortcuts app. To make it faster, set up one or both of these. You can "
-            "also do it later in iOS sync settings."), False, False, 0)
-        linked.pack_start(self._mini_card(
-            "Back Tap",
-            "Tap the back of the iPhone twice to send, three times to get. "
-            "Takes a minute in the iPhone's Settings.",
-            self._button("Show the steps", lambda _b: self._sheet_go("sbt")),
-            tag="Optional"), False, False, 0)
-        linked.pack_start(self._mini_card(
-            "Every iPhone copy arrives here",
-            "Everything you copy on the iPhone arrives here by itself. Needs the "
-            "free Clip app.",
-            self._button("Set up…", lambda _b: self._sheet_go("s3a")),
-            tag="Optional"), False, False, 0)
+            "<b>One last step: Back Tap.</b> Without it, sending or getting a clip "
+            "means opening the Shortcuts app every time. With it, you tap the back "
+            "of the iPhone. It takes a minute in the iPhone's Settings."),
+            False, False, 0)
         sh["linkedbox"] = linked
         s2.pack_start(linked, False, False, 0)
         sh["back2"] = self._button("Back", lambda _b: self._sheet_go("s1"))
@@ -1121,7 +1116,9 @@ class SettingsWindow:
             "Cancel", lambda _b: self._sheet_cancel(),
             tip="Closes this. An iPhone added here and not linked yet is removed.")
         sh["done2"] = self._button("Done", lambda _b: self._sheet_close(), "primary-btn")
-        footer(s2, left=(sh["back2"],), right=(sh["cancel2"], sh["done2"]))
+        sh["next2"] = self._button("Next: Back Tap", lambda _b: self._sheet_go("sbt"),
+                                   "primary-btn")
+        footer(s2, left=(sh["back2"],), right=(sh["cancel2"], sh["done2"], sh["next2"]))
         stack.add_named(s2, "s2")
 
         # -- s3a: install Clip, two routes
@@ -1160,7 +1157,7 @@ class SettingsWindow:
         s3a.pack_start(self._text(
             "Then open Clip and accept its setup screens (<b>Add Shortcut</b>, "
             "<b>Hide Alerts</b>). Needs iOS 27 or later."), False, False, 0)
-        sh["back3a"] = self._button("Back", lambda _b: self._sheet_go("s2"))
+        sh["back3a"] = self._button("Back", lambda _b: self._sheet_go("sbt"))
         footer(s3a, left=(sh["back3a"],),
                right=(self._button("Close" if direct else "Cancel",
                                    lambda _b: self._sheet_close()),
@@ -1179,10 +1176,20 @@ class SettingsWindow:
             ("Try it: copy some text on the iPhone, then tap the back of the iPhone "
              "twice. The text appears in Clippy.", None),
         ]), False, False, 0)
-        note = self._text("No Back Tap on an iPad: add the two shortcuts to a widget "
-                          "or the Home Screen instead.")
+        note = self._text(
+            "<b>iPad, or no Back Tap?</b> Run the two shortcuts from Control Center "
+            "(swipe down, tap <b>+</b>, <b>Add a Control</b>, <b>Shortcuts</b>), from "
+            "the Action button, or from a Home Screen widget.")
         note.get_style_context().add_class("settings-desc")
         sbt.pack_start(note, False, False, 0)
+        sh["sbt_opt"] = self._mini_card(
+            "Every iPhone copy arrives here",
+            "Everything you copy on the iPhone arrives here by itself. Needs the "
+            "free Clip app. You can also set it up later in iOS sync settings.",
+            self._button("Set up…", lambda _b: self._sheet_go("s3a")),
+            tag="Optional")
+        sh["sbt_opt"].set_no_show_all(True)
+        sbt.pack_start(sh["sbt_opt"], False, False, 0)
         sh["backbt"] = self._button("Back", lambda _b: self._sheet_go("s2"))
         footer(sbt, left=(sh["backbt"],),
                right=(self._button("Done", lambda _b: self._sheet_close(),
@@ -1390,6 +1397,9 @@ class SettingsWindow:
             sh["dots"].set_text(" ".join("●" if i == n else "○" for i in (1, 2, 3)))
         sh["back3a"].set_visible(not sh["direct"])
         sh["backbt"].set_visible(not sh["direct"])
+        if not sh["direct"]:
+            sh["sbt_opt"].set_no_show_all(False)
+            sh["sbt_opt"].show_all()
         self._sheet_state()
 
     def _pusher(self):
@@ -1465,7 +1475,8 @@ class SettingsWindow:
         sh["linkedbox"].set_visible(linked)
         sh["back2"].set_visible(not linked and not sh["existing"])
         sh["cancel2"].set_visible(not linked)
-        sh["done2"].set_visible(linked)
+        sh["done2"].set_visible(linked and sh["existing"])
+        sh["next2"].set_visible(linked and not sh["existing"])
 
     def _sheet_next(self):
         sh = self._sheet
