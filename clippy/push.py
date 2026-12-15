@@ -222,6 +222,7 @@ class Pusher:
 
             def post():
                 return self._post(s["url"], body.encode("utf-8"), headers)
+        t0 = time.monotonic()
         ok, msg = post()
         if not ok and not test and _retryable(msg):
             _log(f"ping failed, retrying in {RETRY_AFTER:g} s: {msg}")
@@ -229,6 +230,10 @@ class Pusher:
             ok, msg = post()
         if ok:
             self.last_ok, self.last_error = time.time(), None
+            # Logged so a slow notification can be placed: Clippy's side ends
+            # here, and the ntfy app's fetch shows up as "ntfy app json".
+            _log(f"ping sent ({int((time.monotonic() - t0) * 1000)} ms)"
+                 + (" [test]" if test else ""))
         else:
             self.last_error = msg
             _log(f"ping failed: {msg}")

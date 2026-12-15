@@ -57,6 +57,16 @@ for args, want in [
 ]:
     check(" ".join(args), sources._serves_clipboard(args[0], args), want)
 
+print("Clippy's own clipboard writes")
+_real = (sources.helper_owner, sources._pid_unit)
+sources.helper_owner = lambda text=None: 4242
+units = {4242: "app-ghostty-surface-transient-1.scope", os.getpid(): "app-ghostty-surface-transient-1.scope"}
+sources._pid_unit = lambda pid: units.get(pid)
+check("same unit as Clippy: Clippy, not the terminal", sources.detect()["id"], "clippy")
+units[4242] = "handy.service"
+check("another unit: that app", sources.detect()["id"], "handy")
+sources.helper_owner, sources._pid_unit = _real
+
 print("rules")
 exclusions.set_rule("handy", "Handy", "local")
 exclusions.set_rule("bitwarden", "Bitwarden", "ignore")

@@ -328,6 +328,14 @@ def detect(text: Optional[str] = None) -> Optional[Dict[str, str]]:
     t0 = time.monotonic()
     pid = helper_owner(text)
     if pid is not None:
+        # Clippy's own wl-copy (a paste from the panel, a clip from another
+        # device) runs in Clippy's unit, which is also this hook's: the hook is
+        # a child of the daemon's wl-paste. Compared by unit, not by name, so a
+        # Clippy started from a terminal isn't taken for the terminal.
+        unit = _pid_unit(pid)
+        if unit is not None and unit == _pid_unit(os.getpid()):
+            debuglog.log("source.self", pid=pid)
+            return {"id": "clippy", "via": "self"}
         app = pid_app(pid)
         if app:
             debuglog.log("source.helper", app=app, pid=pid,
