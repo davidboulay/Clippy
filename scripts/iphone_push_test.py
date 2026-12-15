@@ -35,6 +35,7 @@ import clippy.clipboard as cb       # noqa: E402
 sync._SYNC_LOG = pathlib.Path(tempfile.mkdtemp()) / "sync.log"
 cb.copy_text = lambda text: None
 push.DEBOUNCE = 0.2
+push.MIN_GAP = 0.0   # spacing is tested on its own in 4d
 
 fails = 0
 
@@ -249,6 +250,64 @@ ok, _m = fresh.send(test=True)
 check(not ok and len(posted) == 1, "a test isn't retried")
 fresh.configure(enabled=False, mode="builtin")
 B.push = P
+
+# --- 4d. pings spaced apart; a used-up quota pauses them --------------------------------
+import io, urllib.error   # noqa: E402
+B.push = fresh
+fresh.configure(enabled=True, mode="builtin")
+fresh._post = flaky_post
+fresh._last_ping = -100.0
+push.MIN_GAP = 0.6
+posted.clear()
+answers[:] = [(True, "ok"), (True, "ok")]
+B.add_phone("Gap iPhone")
+ga = storage.add_text("gap test one", "text/plain")
+gb = storage.add_text("gap test two", "text/plain")
+t0 = time.monotonic()
+fresh.announce(ga)
+time.sleep(push.DEBOUNCE + 0.15)
+check(len(posted) == 1, "first ping goes out after the short wait")
+fresh.announce(gb)
+time.sleep(push.DEBOUNCE + 0.1)
+check(len(posted) == 1, "a second copy right after waits for the gap")
+time.sleep(0.6)
+check(len(posted) == 2 and time.monotonic() - t0 >= 0.6, "then it goes out")
+push.MIN_GAP = 0.0
+
+posted.clear()
+answers[:] = [(False, "Too many notifications today. Try again later.")]
+ok, m = fresh.send()
+check(not ok and fresh.paused_until > time.time() + 3000, "quota refusal pauses pings for an hour")
+check("Refresh the ntfy app" in fresh.last_error, "status says how to see clips meanwhile")
+n_msgs = fresh.serve(f"/{topic}/json", "poll=1&since=all")[1].count(b"\n")
+ok, _m = fresh.send()
+check(not ok and len(posted) == 1, "while paused: no request to ntfy.sh")
+check(fresh.serve(f"/{topic}/json", "poll=1&since=all")[1].count(b"\n") == n_msgs + 1,
+      "while paused: the message is still kept for the app")
+check(fresh.status()["paused_until"] > 0, "status shows the pause")
+answers[:] = [(True, "ok")]
+check(fresh.send(test=True)[0] and fresh.paused_until == 0.0, "a test that gets through ends the pause")
+fresh.configure(enabled=False, mode="builtin")
+B.push = P
+
+logged = []
+orig_log = push._log
+push._log = logged.append
+orig_open = push.urllib.request.urlopen
+
+
+def refuse(req, timeout=None):
+    raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {"Retry-After": "600"},
+                                 io.BytesIO(b'{"code":42908,"error":"limit reached: daily message quota"}'))
+
+
+push.urllib.request.urlopen = refuse
+ok, m = push._http_post("https://ntfy.sh/abc", b"", {})
+push.urllib.request.urlopen = orig_open
+push._log = orig_log
+check(not ok and m.startswith("Too many"), "429 still reads as the quota")
+check(any("ntfy.sh answered 429" in l and "Retry-After: 600" in l and "daily message quota" in l
+          for l in logged), "the log keeps ntfy.sh's own words and Retry-After")
 
 # --- 5. over IPC, as `clippy iphone push` uses it ---------------------------------------
 from clippy import daemon, ipc   # noqa: E402

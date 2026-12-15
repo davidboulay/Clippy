@@ -1242,7 +1242,12 @@ class SettingsWindow:
             "On every copy here, the free <b>ntfy</b> app on the iPhone shows "
             "<i>New clip on this computer</i>, and an iPhone automation on that "
             "notification runs <b>Get from Clippy</b>. The clip comes over your "
-            "Wi‑Fi. Nothing is sent for passwords."), False, False, 0)
+            "Wi‑Fi. Nothing is sent for passwords.\n\n"
+            "The notification goes through the free ntfy.sh service, which allows "
+            "<b>250 notifications a day</b> for your internet address: about 250 "
+            "copies a day. Copies less than 20 seconds apart share one "
+            "notification. If the limit is reached, Clippy pauses for an hour; "
+            "pull down in the ntfy app to see new clips meanwhile."), False, False, 0)
         sh["push_builtin"] = Gtk.RadioButton.new_with_label(
             None, "This computer is the ntfy server (nothing else to install)")
         sh["push_server"] = Gtk.RadioButton.new_with_label_from_widget(

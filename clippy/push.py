@@ -55,6 +55,16 @@ from . import config, storage
 PUSH_PATH = config.DATA_DIR / "iphone-push.json"
 TITLE = "Clippy"          # what the iPhone automation matches ("Title contains")
 DEBOUNCE = 1.0            # seconds of quiet before the ping goes out
+# ntfy.sh's free tier allows 250 requests a day per public IP address
+# (https://ntfy.sh/v1/tiers), and every computer behind the same home router
+# shares that quota. So
+# automatic pings are spaced at least MIN_GAP apart (copies in between are
+# announced by the next one: the app fetches every waiting message), and after
+# ntfy.sh says the quota is used up, Clippy stops trying for QUOTA_PAUSE.
+# Refused requests may count against the quota too.
+MIN_GAP = 20.0
+QUOTA_PAUSE = 3600.0
+_QUOTA = "Too many notifications today."
 TIMEOUT = 5.0
 UPSTREAM = "https://ntfy.sh"   # relays the wake-up to Apple's push service
 RETRY_AFTER = 3.0         # seconds before the one retry of a failed automatic ping
@@ -105,6 +115,8 @@ class Pusher:
         self._messages: deque = deque(maxlen=KEEP)
         self.last_ok: float = 0.0
         self.last_error: Optional[str] = None
+        self._last_ping = -MIN_GAP    # time.monotonic() of the last automatic try
+        self.paused_until: float = 0.0  # time.time(): no automatic ping before
 
     # -- settings ---------------------------------------------------------
     def settings(self) -> dict:
@@ -162,7 +174,8 @@ class Pusher:
         s = self.settings()
         out = {"mode": s["mode"], "url": s["url"], "enabled": s["enabled"],
                "token_set": bool(s["token"]), "last_ok": self.last_ok,
-               "last_error": self.last_error}
+               "last_error": self.last_error,
+               "paused_until": self.paused_until if self.paused_until > time.time() else 0}
         if s["mode"] == "builtin":
             out.update(server=self.base_url(), topic=s["topic"])
         return out
@@ -182,7 +195,8 @@ class Pusher:
             self._pending = int(entry_id)
             if self._timer is not None:
                 self._timer.cancel()
-            self._timer = threading.Timer(DEBOUNCE, self._fire)
+            delay = max(DEBOUNCE, self._last_ping + MIN_GAP - time.monotonic())
+            self._timer = threading.Timer(delay, self._fire)
             self._timer.daemon = True
             self._timer.start()
         return True
@@ -222,7 +236,15 @@ class Pusher:
 
             def post():
                 return self._post(s["url"], body.encode("utf-8"), headers)
+        if not test and time.time() < self.paused_until:
+            # The message is kept (built-in mode) so refreshing the ntfy app
+            # still shows it; only the wake-up through ntfy.sh is skipped.
+            until = time.strftime("%H:%M", time.localtime(self.paused_until))
+            _log(f"ping skipped: ntfy.sh quota used up, next try after {until}")
+            return False, self.last_error or _QUOTA
         t0 = time.monotonic()
+        if not test:
+            self._last_ping = t0
         ok, msg = post()
         if not ok and not test and _retryable(msg):
             _log(f"ping failed, retrying in {RETRY_AFTER:g} s: {msg}")
@@ -230,6 +252,7 @@ class Pusher:
             ok, msg = post()
         if ok:
             self.last_ok, self.last_error = time.time(), None
+            self.paused_until = 0.0   # a test that gets through ends the pause
             # Logged so a slow notification can be placed: Clippy's side ends
             # here, and the ntfy app's fetch shows up as "ntfy app json".
             _log(f"ping sent ({int((time.monotonic() - t0) * 1000)} ms)"
@@ -237,6 +260,12 @@ class Pusher:
         else:
             self.last_error = msg
             _log(f"ping failed: {msg}")
+            if msg.startswith(_QUOTA):
+                self.paused_until = time.time() + QUOTA_PAUSE
+                until = time.strftime("%H:%M", time.localtime(self.paused_until))
+                self.last_error = (f"{_QUOTA} Clippy tries again after {until}. "
+                                   "Refresh the ntfy app to see new clips meanwhile.")
+                _log(f"pings paused until {until}")
         return ok, ("Sent. Your iPhone should show it in a few seconds." if ok else msg)
 
     def _builtin_post(self, s: dict, body: str):
@@ -303,12 +332,22 @@ def _http_post(url: str, body: bytes, headers: dict) -> Tuple[bool, str]:
             resp.read(4096)
         return True, "ok"
     except urllib.error.HTTPError as exc:
+        # Keep what the server said: ntfy.sh's JSON names the limit that was
+        # hit ("limit reached: too many requests", "daily message quota ...").
+        try:
+            detail = exc.read(400).decode("utf-8", "replace").strip()
+        except Exception:
+            detail = ""
+        retry = exc.headers.get("Retry-After") if exc.headers else None
+        _log(f"{urlparse(url).netloc} answered {exc.code}"
+             + (f" (Retry-After: {retry})" if retry else "")
+             + (f": {detail}" if detail else ""))
         if exc.code in (401, 403):
             return False, "The server refused the token (check it can write to this topic)."
         if exc.code == 404:
             return False, "No such topic on this server."
         if exc.code == 429:
-            return False, "Too many notifications today. Try again later."
+            return False, _QUOTA + " Try again later."
         return False, f"The server answered {exc.code}."
     except (urllib.error.URLError, OSError) as exc:
         reason = getattr(exc, "reason", exc)
