@@ -48,6 +48,13 @@ DEFAULTS: Dict[str, Any] = {
     # environment turns it on without touching this file.
     "debug_log": False,
     "retention": "1m",
+    # Apps whose copies are not kept, or kept on this computer only (see
+    # exclusions.py): [{"id": desktop id, "name": shown name, "mode": "ignore" |
+    # "local"}].
+    "excluded_apps": [],
+    # Don't keep or sync a copy that a password manager marked as secret
+    # (x-kde-passwordManagerHint: KeePassXC, Bitwarden).
+    "skip_secret_copies": True,
     # "system" follows the desktop's light/dark; or force "dark" / "light".
     "theme_mode": "system",
     # Periodically check GitHub for a newer release.

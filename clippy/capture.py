@@ -195,6 +195,23 @@ def _is_own_staging(path: str) -> bool:
         return False
 
 
+def peek_text():
+    """The plain text on the clipboard if it is a text clip, else None. Read
+    without storing anything: the capture hook needs it to tell which helper
+    process serves the clip and whether an excluded app is putting back a clip
+    already in history."""
+    types = clipboard.list_types()
+    if not types or clipboard.pick_image_type(types):
+        return None
+    if any(t in ("text/uri-list", "x-special/gnome-copied-files") for t in types):
+        return None
+    text_mime = clipboard.pick_text_type(types)
+    if not text_mime:
+        return None
+    text = clipboard.read_text(text_mime if "/" in text_mime else None)
+    return text if text and text.strip() else None
+
+
 def capture_current(quiet: bool = False):
     """Snapshot the current clipboard into history.
 

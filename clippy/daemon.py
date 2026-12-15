@@ -547,11 +547,14 @@ def _push_query(pusher, cmd, arg):
     return "err unknown command"
 
 
-def _sync_query(engine, bridge=None):
+def _sync_query(engine, bridge=None, focus=None):
     """IPC query handler for sync commands (runs on the IPC server thread)."""
     import json
 
     def query(cmd, arg):
+        if cmd == "_focus":
+            # The app of the focused window, for the capture hook (sources.py).
+            return focus.query() if focus is not None else "none"
         reply = _iphone_query(bridge, cmd, arg)
         if reply is not None:
             return reply
@@ -703,9 +706,18 @@ def run_daemon() -> int:
         # hotspot and Wi-Fi changes, or the shortcut hangs on a stale address.
         GLib.timeout_add_seconds(60, lambda: (bridge.readvertise(), True)[1])
 
+    # Which window has focus, so a copy can be traced to its app (KDE only;
+    # see sources.FocusTracker). Excluded apps rely on it for ordinary apps.
+    from .sources import FocusTracker
+    focus = FocusTracker()
+    try:
+        focus.start()
+    except Exception as exc:   # noqa: BLE001 - optional: helper detection still works
+        debuglog.log("focus.start_failed", error=str(exc))
+
     server = ipc.Server(
         handler=lambda cmd: GLib.idle_add(controller.handle_command, cmd),
-        query=_sync_query(engine, bridge),
+        query=_sync_query(engine, bridge, focus),
     )
     server.start()
 

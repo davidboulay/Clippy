@@ -18,7 +18,11 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from clippy import capture, cli, clipboard, keeper, settings, storage  # noqa: E402
+from clippy import capture, cli, clipboard, keeper, settings, sources, storage  # noqa: E402
+
+# Which app a clip came from is excluded_apps_test.py's business; here no
+# app is detected, so the hook never asks the daemon (_focus).
+sources.detect = lambda text=None: None
 
 FAILURES = []
 

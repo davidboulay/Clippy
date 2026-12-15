@@ -1088,6 +1088,8 @@ class SyncEngine:
         return addrs
 
     def _broadcast_entry(self, entry) -> None:
+        if getattr(entry, "local_only", False):
+            return  # copied from an app set to "Save, but don't sync" (exclusions.py)
         if getattr(entry, "is_group", False):
             self._broadcast_group(entry)
             return

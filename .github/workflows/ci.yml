@@ -84,6 +84,12 @@ jobs:
       - name: iPhone push self-test
         run: PYTHONPATH=. python scripts/iphone_push_test.py
 
+      - name: iPhone bridge mDNS restarts on an address change
+        run: PYTHONPATH=. python scripts/iphone_mdns_restart_test.py
+
+      - name: Excluded apps (source detection, put-backs, secret copies, no sync)
+        run: PYTHONPATH=. python scripts/excluded_apps_test.py
+
       - name: Sync core self-test
         run: PYTHONPATH=. python scripts/sync_selftest.py
 
