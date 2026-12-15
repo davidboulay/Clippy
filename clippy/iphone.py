@@ -638,22 +638,34 @@ class Bridge:
             except Exception:
                 pass
             return
-        old, self._info = self._info, self.service_info(ip)
-        try:
-            self._zc.update_service(self._info)
-        except Exception:
+        # The address changed: start mDNS over, as a restart would. Updating the
+        # record in place was not enough. Measured 2026-12-15: Clippy started on
+        # the home Wi-Fi, the laptop then joined the iPhone's hotspot, and the
+        # in-place update went out, yet the iPhone (the hotspot itself) kept
+        # hanging on clippy-xxxxxx.local, so the ntfy app and the shortcuts got
+        # nothing while the IP address worked. A fresh Zeroconf (goodbye for
+        # the old address, then probe and announce the new one) fixed it at
+        # once. Off the main loop: closing waits for the goodbye packets.
+        old_zc, self._zc, self._info = self._zc, None, None
+
+        def restart():
             try:
-                self._zc.unregister_service(old)
-                self._zc.register_service(self._info)
+                old_zc.close()     # sends the goodbye for the old address
             except Exception:
                 pass
+            self._advertise()
+
+        threading.Thread(target=restart, daemon=True).start()
         _log(f"address changed to {ip}: {self.host()} re-published")
 
 
 # -- helpers --------------------------------------------------------------------
 def _latest_entry():
+    """The newest clip that may leave this computer: one copied from an app
+    set to "Save, but don't sync" (exclusions.py) is skipped, so "Get from Clippy"
+    gets the clip before it."""
     try:
-        entries = storage.list_entries(limit=50)
+        entries = [e for e in storage.list_entries(limit=50) if not e.local_only]
     except Exception:
         return None
     return max(entries, key=lambda e: e.created_at) if entries else None

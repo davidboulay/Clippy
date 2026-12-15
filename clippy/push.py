@@ -27,6 +27,7 @@ never leaves the LAN, and nothing is sent for:
 
 * a clip a password manager marked as sensitive (the capture hook doesn't
   announce those);
+* a clip from an app set to "Save, but don't sync" (exclusions.py);
 * a clip that came from the iPhone, or that the iPhone just got from us
   (the bridge's echo check), so there is no ping-pong;
 * a burst of copies: they are coalesced into one ping after a short pause.
@@ -175,7 +176,7 @@ class Pusher:
             entry = storage.get(int(entry_id))
         except Exception:
             return False
-        if entry is None or self.bridge.phone_has(entry.hash):
+        if entry is None or entry.local_only or self.bridge.phone_has(entry.hash):
             return False
         with self._lock:
             self._pending = int(entry_id)
@@ -194,7 +195,7 @@ class Pusher:
         # Still the clip to announce? (It may have come back from the phone
         # meanwhile, or been deleted.)
         entry = storage.get(eid)
-        if entry is None or self.bridge.phone_has(entry.hash):
+        if entry is None or entry.local_only or self.bridge.phone_has(entry.hash):
             return
         self.send()
 
@@ -221,6 +222,7 @@ class Pusher:
 
             def post():
                 return self._post(s["url"], body.encode("utf-8"), headers)
+        t0 = time.monotonic()
         ok, msg = post()
         if not ok and not test and _retryable(msg):
             _log(f"ping failed, retrying in {RETRY_AFTER:g} s: {msg}")
@@ -228,6 +230,10 @@ class Pusher:
             ok, msg = post()
         if ok:
             self.last_ok, self.last_error = time.time(), None
+            # Logged so a slow notification can be placed: Clippy's side ends
+            # here, and the ntfy app's fetch shows up as "ntfy app json".
+            _log(f"ping sent ({int((time.monotonic() - t0) * 1000)} ms)"
+                 + (" [test]" if test else ""))
         else:
             self.last_error = msg
             _log(f"ping failed: {msg}")

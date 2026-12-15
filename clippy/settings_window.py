@@ -14,7 +14,7 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")  # else an unversioned Gdk import can grab GTK4
-from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
 
 from . import config, settings, setup, sound, storage, updates
 
@@ -1937,6 +1937,20 @@ class SettingsWindow:
         self._row(keep, "Keep history for",
                   "Older clips are deleted. Pinned clips are always kept.",
                   self._retention)
+        self._excl_card = self._card(
+            hist, "Excluded apps",
+            button=self._button("Add app…", self._on_add_excluded, tip="Exclude an app"))
+        self._fill_excluded()
+        self._footnote(hist, "Right-click a clip in Clippy to exclude the app it came "
+                             "from. Dictation apps such as Handy work too: the clip "
+                             "they put back after pasting is left alone.")
+        secret = self._card(hist, "Passwords")
+        self._switch_row(secret, "Skip copies marked as secret",
+                         "Password managers such as Bitwarden and KeePassXC mark "
+                         "what they copy. Those copies are not kept or synced.",
+                         bool(prefs["skip_secret_copies"]),
+                         lambda on: settings.set_value("skip_secret_copies", on))
+
         clear = self._card(hist, "Clear")
         clear_btn = self._button("Clear history…", self._on_clear)
         clear_btn.get_style_context().add_class("danger")
@@ -2022,6 +2036,122 @@ class SettingsWindow:
         about.pack_start(foot, False, False, 0)
 
         self._nav.select_row(self._nav.get_row_at_index(0))
+
+    # -- excluded apps (exclusions.py) ------------------------------------
+    @staticmethod
+    def _app_image(icon, size=24):
+        if icon and icon.startswith("/"):
+            try:
+                return Gtk.Image.new_from_pixbuf(
+                    GdkPixbuf.Pixbuf.new_from_file_at_scale(icon, size, size, True))
+            except GLib.Error:
+                icon = ""
+        img = Gtk.Image.new_from_icon_name(icon or "application-x-executable",
+                                           Gtk.IconSize.LARGE_TOOLBAR)
+        img.set_pixel_size(size)
+        return img
+
+    def _fill_excluded(self):
+        from . import exclusions, sources
+        card = self._excl_card
+        for child in card.get_children():
+            card.remove(child)
+        items = exclusions.load()
+        if not items:
+            self._row(card, "No excluded apps",
+                      "Copies from every app are kept and synced.")
+        for it in items:
+            app = sources.display(it["id"])
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            icon = self._app_image(app["icon"])
+            icon.set_valign(Gtk.Align.CENTER)
+            row.pack_start(icon, False, False, 0)
+            text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            text.set_valign(Gtk.Align.CENTER)
+            name = Gtk.Label(label=it["name"] or app["name"], xalign=0.0)
+            name.get_style_context().add_class("settings-label")
+            text.pack_start(name, False, False, 0)
+            desc = Gtk.Label(label=exclusions.MODE_HELP[it["mode"]], xalign=0.0)
+            desc.get_style_context().add_class("settings-desc")
+            text.pack_start(desc, False, False, 0)
+            row.pack_start(text, True, True, 0)
+            mode = Dropdown()
+            for mid, mlabel in exclusions.MODES:
+                mode.append(mid, mlabel)
+            mode.set_active_id(it["mode"])
+            mode.set_valign(Gtk.Align.CENTER)
+            mode.connect("changed", lambda d, i=it, l=desc: (
+                exclusions.set_rule(i["id"], i["name"], d.get_active_id()),
+                l.set_text(exclusions.MODE_HELP[d.get_active_id()])))
+            remove = Gtk.Button()
+            remove.set_image(Gtk.Image.new_from_icon_name("list-remove-symbolic",
+                                                          Gtk.IconSize.BUTTON))
+            remove.get_style_context().add_class("normal-btn")
+            remove.set_tooltip_text("Stop excluding")
+            remove.set_valign(Gtk.Align.CENTER)
+            remove.connect("clicked", lambda _b, i=it: (
+                exclusions.set_rule(i["id"], i["name"], None), self._fill_excluded()))
+            row.pack_end(remove, False, False, 0)
+            row.pack_end(mode, False, False, 0)
+            self._add(card, row)
+        card.show_all()
+
+    def _on_add_excluded(self, btn):
+        """Pick an app: the apps recent clips came from, then running apps."""
+        from . import exclusions, sources
+        taken = {it["id"].lower() for it in exclusions.load()}
+        seen, groups = set(), []
+        try:
+            recent = storage.recent_sources()
+        except OSError:
+            recent = []
+        for title, ids in (("Recent clips came from", recent),
+                           ("Running now", sources.running_apps())):
+            picks = []
+            for app_id in ids:
+                low = app_id.lower()
+                if low in taken or low in seen or sources.is_self(app_id):
+                    continue
+                seen.add(low)
+                picks.append(sources.display(app_id))
+            if picks:
+                groups.append((title, picks))
+
+        pop = Gtk.Popover()
+        pop.set_relative_to(btn)
+        pop.get_style_context().add_class("dropdown-popover")
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        for m in ("top", "bottom", "start", "end"):
+            getattr(outer, f"set_margin_{m}")(6)
+        if not groups:
+            outer.pack_start(Gtk.Label(label="No apps found."), False, False, 6)
+        for title, picks in groups:
+            head = Gtk.Label(label=title, xalign=0.0)
+            head.get_style_context().add_class("settings-desc")
+            head.set_margin_top(6)
+            head.set_margin_start(8)
+            outer.pack_start(head, False, False, 0)
+            for app in sorted(picks, key=lambda a: a["name"].lower()) \
+                    if title == "Running now" else picks:
+                row = Gtk.Button()
+                row.get_style_context().add_class("dropdown-row")
+                h = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+                h.pack_start(self._app_image(app["icon"], 20), False, False, 0)
+                h.pack_start(Gtk.Label(label=app["name"], xalign=0.0), True, True, 0)
+                row.add(h)
+                row.connect("clicked", lambda _b, a=app: (
+                    pop.popdown(), exclusions.set_rule(a["id"], a["name"], "ignore"),
+                    self._fill_excluded()))
+                outer.pack_start(row, False, False, 0)
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.set_propagate_natural_height(True)
+        sc.set_max_content_height(420)
+        sc.set_min_content_width(260)
+        sc.add(outer)
+        pop.add(sc)
+        sc.show_all()
+        pop.popup()
 
     def show_page(self, key):
         for row in self._nav.get_children():

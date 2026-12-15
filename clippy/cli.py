@@ -87,9 +87,53 @@ def _cmd_store() -> int:
         ipc.send(f"_lost {state}")
         return 0
 
-    from .capture import capture_current
+    from . import debuglog, exclusions, settings, sources, storage
+    from .capture import capture_current, peek_text
+
+    if state == "sensitive" and settings.get("skip_secret_copies"):
+        # A password manager marked this clip as secret: not kept, not synced,
+        # and (like any clip we didn't store) never put back.
+        debuglog.log("store.secret_skipped")
+        ipc.send("_forget sensitive")
+        return 0
+
+    # Which app the clip came from, and whether it is excluded (exclusions.py).
+    app = rule = None
+    text = None
+    try:
+        # The text only matters when something is excluded (it picks out a
+        # put-back); reading it costs a second clipboard read on every copy.
+        text = peek_text() if exclusions.load() else None
+        found = sources.detect(text)
+        app = found["id"] if found else None
+    except Exception as exc:   # noqa: BLE001 - detection must never block a capture
+        debuglog.log("store.source_failed", error=str(exc))
+    if sources.is_self(app):
+        app = None      # Clippy's own paste or a synced clip: keep the entry's marks
+    rule = exclusions.rule_for(app)
+    if rule:
+        import hashlib
+        existing = (storage.find_by_hash(hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                                         "text") if text else None)
+        if existing is not None:
+            # An excluded app put back a clip that is already in history: what
+            # a dictation tool does after it pastes. Leave the entry as it is.
+            debuglog.log("store.excluded_putback", app=app, id=existing)
+            _send_current(existing)
+            return 0
+        if rule == "ignore":
+            debuglog.log("store.excluded_ignored", app=app)
+            ipc.send("_forget uncaptured")
+            return 0
 
     entry_id = capture_current()
+    if entry_id and app:
+        try:
+            storage.set_source(entry_id, app, local_only=(rule == "local"))
+        except OSError:
+            pass
+    if entry_id and rule == "local":
+        debuglog.log("store.excluded_local", app=app, id=entry_id)
     if not entry_id:
         # The clipboard holds something we didn't store. If its owner goes away
         # the previous entry is not what was lost, so don't put that back.
@@ -105,7 +149,6 @@ def _cmd_store() -> int:
         # and the daemon's IPC server is single-threaded, so a long-running
         # query (pairing waits up to two minutes) can make the first attempt
         # time out. Retry it once; the others are cosmetic and can be missed.
-        from . import debuglog
         if not _send_current(entry_id):
             debuglog.log("store.current_undelivered", id=entry_id)
         if state == "sensitive":
@@ -115,6 +158,8 @@ def _cmd_store() -> int:
             # no nil can arrive in between.
             ipc.send("_forget sensitive")
         ipc.send("refresh")
+        if rule == "local":
+            return 0    # kept on this computer only: no sync, no iPhone ping
         ipc.send(f"_broadcast {entry_id}")   # broadcast exactly this item
         if state != "sensitive":
             # Tell a linked iPhone (ntfy ping, clippy/push.py). Never for a

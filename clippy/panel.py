@@ -147,6 +147,21 @@ def _icon_pixbuf(size: int) -> Optional[GdkPixbuf.Pixbuf]:
     return None
 
 
+def _source_icon(icon: str, size: int = 16) -> Optional[Gtk.Image]:
+    """An app's icon (a theme name or a file path from its desktop file)."""
+    if not icon:
+        return None
+    if icon.startswith("/"):
+        try:
+            pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(icon, size, size, True)
+            return Gtk.Image.new_from_pixbuf(pb)
+        except GLib.Error:
+            return None
+    img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU)
+    img.set_pixel_size(size)
+    return img
+
+
 class Tile(Gtk.EventBox):
     """One clipboard entry rendered as a card."""
 
@@ -176,6 +191,22 @@ class Tile(Gtk.EventBox):
             rich.get_style_context().add_class("badge-text")
             rich.set_tooltip_text("Has formatting")
             header.pack_start(rich, False, False, 0)
+
+        if entry.source_app:
+            from . import sources
+            app = sources.display(entry.source_app)
+            src_icon = _source_icon(app["icon"])
+            if src_icon is not None:
+                src_icon.set_tooltip_text(f"Copied from {app['name']}")
+                header.pack_start(src_icon, False, False, 2)
+
+        if entry.local_only:
+            here = Gtk.Label(label="not synced")
+            here.get_style_context().add_class("badge")
+            here.get_style_context().add_class("badge-text")
+            here.set_tooltip_text("Saved on this computer only. Not sent to your "
+                                  "other computers or your iPhone.")
+            header.pack_start(here, False, False, 0)
 
         if entry.pinned:
             pin_marker = Gtk.Label(label="★")
@@ -1182,6 +1213,14 @@ class Panel:
             if entry.has_formatting:
                 add("Copy with formatting", lambda: self.paste_entry(entry, "rich"))
         add("Unpin" if entry.pinned else "Pin", lambda: self.pin_entry(entry.id))
+        from . import exclusions, sources
+        if entry.source_app and not sources.is_self(entry.source_app):
+            app = sources.display(entry.source_app)
+            if exclusions.rule_for(entry.source_app):
+                add(f"Stop excluding {app['name']}",
+                    lambda: self._set_exclusion(app, None))
+            else:
+                add(f"Exclude {app['name']}…", lambda: self.confirm_exclude(entry, app))
         add("Delete", lambda: self.confirm_delete(entry), danger=True)
 
         cancel = Gtk.Button(label="✕")
@@ -1238,6 +1277,57 @@ class Panel:
         box.show_all()
         pop.popup()
         delete.grab_focus()          # Return deletes, like the Mac's OK
+
+    def confirm_exclude(self, entry: Entry, app: dict) -> None:
+        """Ask how to treat copies from this clip's app (exclusions.py), in a
+        pop-up next to the tile, like Delete."""
+        from . import exclusions
+        self._hide_actions()
+        tile = self.select_tile_for(entry.id)
+        if tile is None:
+            return
+        pop = Gtk.Popover()
+        pop.set_relative_to(tile)
+        pop.set_position(Gtk.PositionType.TOP)
+        pop.get_style_context().add_class("filter-popover")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        for setter in (box.set_margin_top, box.set_margin_bottom,
+                       box.set_margin_start, box.set_margin_end):
+            setter(12)
+        q = Gtk.Label(label=f"Exclude copies from {app['name']}?", xalign=0.0)
+        q.get_style_context().add_class("action-label")
+        box.pack_start(q, False, False, 0)
+        for mode, label in exclusions.MODES:
+            why = Gtk.Label(xalign=0.0)
+            why.set_markup(f"<b>{GLib.markup_escape_text(label)}</b>: "
+                           f"{GLib.markup_escape_text(exclusions.MODE_HELP[mode])}")
+            why.set_line_wrap(True)
+            why.set_max_width_chars(48)
+            why.get_style_context().add_class("hint-text")
+            box.pack_start(why, False, False, 0)
+        buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        buttons.set_halign(Gtk.Align.END)
+        buttons.set_margin_top(6)
+        cancel = Gtk.Button(label="Cancel")
+        cancel.get_style_context().add_class("action-btn")
+        cancel.connect("clicked", lambda _b: pop.popdown())
+        buttons.pack_start(cancel, False, False, 0)
+        for mode, label in exclusions.MODES:
+            b = Gtk.Button(label=label)
+            b.get_style_context().add_class("action-btn")
+            b.connect("clicked", lambda _b, m=mode: (pop.popdown(),
+                                                    self._set_exclusion(app, m)))
+            buttons.pack_start(b, False, False, 0)
+        box.pack_start(buttons, False, False, 0)
+        self._track_popup(pop)
+        pop.add(box)
+        box.show_all()
+        pop.popup()
+
+    def _set_exclusion(self, app: dict, mode) -> None:
+        from . import exclusions
+        exclusions.set_rule(app["id"], app["name"], mode)
+        self._hide_actions()
 
     def select_tile_for(self, entry_id: int):
         for i, tile in enumerate(self._tiles):

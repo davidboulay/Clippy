@@ -25,6 +25,8 @@ they are safe anywhere and run on every PR.
 | `x11_takeover_gate_test.py` | capture-time X11 takeover stays opt-in, echo-safe and rate-capped |
 | `firewall_hint_test.py` | the inbound-sync firewall hint fires only when a live firewall really is dropping the sync port — and never opens anything itself |
 | `desktops_test.py` | per-desktop shortcut round-trips (Omarchy Lua block, plain-Hyprland `source =`) leave the user's config otherwise untouched; Omarchy `colors.toml` parsing, incl. `#rrggbb` values vs. TOML comments |
+| `excluded_apps_test.py` | which app a clip came from (systemd unit names, helper processes), excluded-app rules, a dictation tool's put-back left alone, "Save, but don't sync" clips never synced, secret copies skipped |
+| `iphone_mdns_restart_test.py` | the iPhone bridge starts mDNS over when this computer's address changes (home Wi-Fi → iPhone hotspot) |
 | `sync_selftest.py`, `sync_delivery_test.py`, `sync_drift_test.py`, `sync_readvertise_test.py` | LAN sync: crypto, delivery hardening, device-id drift, mDNS refresh |
 | `mac_selector_test.py`, `mac_pasteboard_test.py` | PyObjC selector prototypes and macOS pasteboard MIME honesty (no Mac required) |
 

@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS entries (
     filename    TEXT,                        -- original name (file entries)
     group_id    TEXT,                        -- files copied together share it
     group_pos   INTEGER,                     -- order within that copy
+    source_app  TEXT,                        -- app it was copied from, if known
+    local_only  INTEGER NOT NULL DEFAULT 0,  -- never synced (an excluded app)
     hash        TEXT    NOT NULL,            -- sha256 of content
     size        INTEGER NOT NULL DEFAULT 0,  -- bytes
     pinned      INTEGER NOT NULL DEFAULT 0,
@@ -68,6 +70,8 @@ class Entry:
     group_id: Optional[str] = None
     group_pos: Optional[int] = None
     group_size: int = 1
+    source_app: Optional[str] = None
+    local_only: bool = False
 
     @property
     def is_image(self) -> bool:
@@ -130,6 +134,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE entries ADD COLUMN group_id TEXT")
     if "group_pos" not in cols:
         conn.execute("ALTER TABLE entries ADD COLUMN group_pos INTEGER")
+    if "source_app" not in cols:
+        conn.execute("ALTER TABLE entries ADD COLUMN source_app TEXT")
+    if "local_only" not in cols:
+        conn.execute("ALTER TABLE entries ADD COLUMN local_only INTEGER NOT NULL DEFAULT 0")
 
 
 def _widen_hash_uniqueness(conn: sqlite3.Connection) -> None:
@@ -204,6 +212,8 @@ def _row_to_entry(row: sqlite3.Row) -> Entry:
         group_id=row["group_id"] if "group_id" in keys else None,
         group_pos=row["group_pos"] if "group_pos" in keys else None,
         group_size=(row["group_size"] or 1) if "group_size" in keys else 1,
+        source_app=row["source_app"] if "source_app" in keys else None,
+        local_only=bool(row["local_only"]) if "local_only" in keys else False,
     )
 
 
@@ -568,6 +578,37 @@ def touch(entry_id: int) -> None:
                          [(now, i) for i in _group_ids(conn, entry_id)])
 
 
+def set_source(entry_id: int, app_id: Optional[str], local_only: bool = False) -> None:
+    """Record which app a clip was first copied from, and mark it as never to be
+    synced when that app is set to "Save, but don't sync" (see exclusions.py).
+
+    ``local_only`` only ever turns on here. Clearing it on a later capture of
+    the same content would let Clippy's own paste of a kept-here clip (which
+    comes back through the capture hook) switch it to synced."""
+    with _connect() as conn:
+        ids = _group_ids(conn, entry_id)
+        if app_id:
+            # First source wins. A dictation tool puts your previous clip back
+            # after it pastes, and that put-back comes from the tool: without
+            # this, a clip you copied in Chrome would turn into a Handy clip.
+            conn.executemany("UPDATE entries SET source_app=? WHERE id=?"
+                             " AND (source_app IS NULL OR source_app='')",
+                             [(app_id, i) for i in ids])
+        if local_only:
+            conn.executemany("UPDATE entries SET local_only=1 WHERE id=?",
+                             [(i,) for i in ids])
+
+
+def recent_sources(limit: int = 30) -> List[str]:
+    """Distinct source apps of recent clips, most recent first."""
+    with _connect() as conn:
+        rows = conn.execute(
+            """SELECT source_app, MAX(created_at) AS t FROM entries
+               WHERE source_app IS NOT NULL AND source_app != ''
+               GROUP BY source_app ORDER BY t DESC LIMIT ?""", (limit,)).fetchall()
+    return [r["source_app"] for r in rows]
+
+
 def latest_created_at() -> float:
     """Newest created_at across all entries. A cheap change-detector for panels:
     unlike (count, newest-id), this changes when an existing entry is bumped to
@@ -706,6 +747,7 @@ def _as_os_error(fn):
 for _name in (
     "add_text", "add_image", "add_file", "add_file_from_path",
     "list_entries", "count", "get", "touch", "latest_created_at",
+    "set_source", "recent_sources",
     "delete", "toggle_pin", "clear", "apply_retention",
 ):
     globals()[_name] = _as_os_error(globals()[_name])
