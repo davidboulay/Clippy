@@ -278,10 +278,6 @@ def _cmd_iphone_push(args) -> int:
         req = {"enabled": what != "off"}
         if what == "builtin":
             req["mode"] = "builtin"
-            if args.token == "-":
-                req["upstream_token"] = sys.stdin.readline().strip()
-            elif args.token is not None:
-                req["upstream_token"] = args.token
         if what == "set":
             req["mode"] = "server"
             req["url"] = args.url
@@ -299,9 +295,7 @@ def _cmd_iphone_push(args) -> int:
     data = json.loads(reply)
     state = "on" if data.get("enabled") else "off"
     if data.get("mode") == "builtin":
-        tok = (", ntfy.sh account token set" if data.get("upstream_token_set")
-               else "")
-        print(f"iPhone push: {state}, built-in ntfy server{tok}")
+        print(f"iPhone push: {state}, built-in ntfy server")
         if data.get("enabled"):
             print(f"  in the ntfy app: server {data['server']}, topic {data['topic']}")
         else:
@@ -557,11 +551,7 @@ def main(argv=None) -> int:
                        "(status, builtin, set, on, off, test)")
     push_sub = push_p.add_subparsers(dest="push_action")
     push_sub.add_parser("status", help="show the ntfy topic and the last ping")
-    bi_p = push_sub.add_parser("builtin", help="this computer is the ntfy server (no other device)")
-    bi_p.add_argument("--token", default=None,
-                      help="optional ntfy.sh access token for the wake-up, so ntfy.sh "
-                           "counts it against your account; '-' reads it from "
-                           "standard input, '' removes it")
+    push_sub.add_parser("builtin", help="this computer is the ntfy server (no other device)")
     set_p = push_sub.add_parser("set", help="use this ntfy topic, e.g. https://ntfy.sh/<topic>")
     set_p.add_argument("url")
     set_p.add_argument("--token", default=None,

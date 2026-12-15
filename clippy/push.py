@@ -55,8 +55,9 @@ from . import config, storage
 PUSH_PATH = config.DATA_DIR / "iphone-push.json"
 TITLE = "Clippy"          # what the iPhone automation matches ("Title contains")
 DEBOUNCE = 1.0            # seconds of quiet before the ping goes out
-# ntfy.sh limits how many requests one public IP address may send in a day,
-# and every computer behind the same home router shares that quota. So
+# ntfy.sh's free tier allows 250 requests a day per public IP address
+# (https://ntfy.sh/v1/tiers), and every computer behind the same home router
+# shares that quota. So
 # automatic pings are spaced at least MIN_GAP apart (copies in between are
 # announced by the next one: the app fetches every waiting message), and after
 # ntfy.sh says the quota is used up, Clippy stops trying for QUOTA_PAUSE.
@@ -131,19 +132,12 @@ class Pusher:
         return {"mode": "server" if mode == "server" else "builtin",
                 "url": str(data.get("url") or ""),
                 "token": str(data.get("token") or ""),
-                # Built-in mode: an ntfy.sh access token sent with the wake-up,
-                # so ntfy.sh counts it against that account, not this address.
-                "upstream_token": str(data.get("upstream_token") or ""),
                 "topic": str(data.get("topic") or ""),
                 "enabled": bool(data.get("enabled"))}
 
     def configure(self, url: str = "", token: str = "", enabled: bool = True,
-                  mode: Optional[str] = None,
-                  upstream_token: Optional[str] = None) -> None:
-        """``upstream_token`` None keeps the saved one; "" removes it."""
+                  mode: Optional[str] = None) -> None:
         cur = self.settings()
-        if upstream_token is None:
-            upstream_token = cur["upstream_token"]
         mode = mode or cur["mode"]
         url = (url or "").strip()
         if enabled and mode == "server":
@@ -156,9 +150,7 @@ class Pusher:
         fd = os.open(str(self._path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:
             os.write(fd, json.dumps({"mode": mode, "url": url,
-                                     "token": (token or "").strip(),
-                                     "upstream_token": upstream_token.strip(),
-                                     "topic": topic,
+                                     "token": (token or "").strip(), "topic": topic,
                                      "enabled": bool(enabled)}, indent=2).encode("utf-8"))
         finally:
             os.close(fd)
@@ -185,8 +177,7 @@ class Pusher:
                "last_error": self.last_error,
                "paused_until": self.paused_until if self.paused_until > time.time() else 0}
         if s["mode"] == "builtin":
-            out.update(server=self.base_url(), topic=s["topic"],
-                       upstream_token_set=bool(s["upstream_token"]))
+            out.update(server=self.base_url(), topic=s["topic"])
         return out
 
     # -- sending ------------------------------------------------------------
@@ -288,11 +279,7 @@ class Pusher:
                                    "title": TITLE, "message": body,
                                    "tags": ["clipboard"]})
         url = f"{UPSTREAM}/{topic_hash(self.base_url(), s['topic'])}"
-        headers = {"X-Poll-ID": mid}
-        if s["upstream_token"]:
-            # As a self-hosted ntfy does with upstream-access-token.
-            headers["Authorization"] = "Bearer " + s["upstream_token"]
-        return lambda: self._post(url, b"", headers)
+        return lambda: self._post(url, b"", {"X-Poll-ID": mid})
 
     # -- built-in server: what the ntfy iOS app asks for --------------------
     def serve(self, path: str, query: str) -> Optional[Tuple[int, bytes, str]]:

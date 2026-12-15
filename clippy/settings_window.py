@@ -1242,7 +1242,12 @@ class SettingsWindow:
             "On every copy here, the free <b>ntfy</b> app on the iPhone shows "
             "<i>New clip on this computer</i>, and an iPhone automation on that "
             "notification runs <b>Get from Clippy</b>. The clip comes over your "
-            "Wi‑Fi. Nothing is sent for passwords."), False, False, 0)
+            "Wi‑Fi. Nothing is sent for passwords.\n\n"
+            "The notification goes through the free ntfy.sh service, which allows "
+            "<b>250 notifications a day</b> for your internet address: about 250 "
+            "copies a day. Copies less than 20 seconds apart share one "
+            "notification. If the limit is reached, Clippy pauses for an hour; "
+            "pull down in the ntfy app to see new clips meanwhile."), False, False, 0)
         sh["push_builtin"] = Gtk.RadioButton.new_with_label(
             None, "This computer is the ntfy server (nothing else to install)")
         sh["push_server"] = Gtk.RadioButton.new_with_label_from_widget(
@@ -1263,23 +1268,6 @@ class SettingsWindow:
             bi.attach(entry, 1, i, 1, 1)
             bi.attach(self._button("Copy", lambda _b, e=entry: Gtk.Clipboard.get(
                 Gdk.SELECTION_CLIPBOARD).set_text(e.get_text(), -1)), 2, i, 1, 1)
-        lab = Gtk.Label(label="ntfy.sh token", xalign=0.0)
-        lab.get_style_context().add_class("settings-label")
-        sh["push_up_token"] = Gtk.Entry(hexpand=True)
-        sh["push_up_token"].set_visibility(False)
-        sh["push_up_token"].set_placeholder_text("Optional: leave empty unless you run out")
-        bi.attach(lab, 0, 2, 1, 1)
-        bi.attach(sh["push_up_token"], 1, 2, 2, 1)
-        note = self._text(
-            "<b>Not needed:</b> notifications work without it. To wake the iPhone, "
-            "Clippy goes through ntfy.sh, which allows a set number of "
-            "notifications a day for each internet address, shared by every "
-            "device at home. Add the access token of an ntfy.sh account "
-            "(ntfy.sh › Account › Access tokens) if you run out: ntfy.sh then "
-            "counts them against that account instead. Paid ntfy.sh plans allow "
-            "more. Only the wake-up uses the token: the clip still comes over "
-            "your Wi‑Fi.")
-        bi.attach(note, 0, 3, 3, 1)
         pg.pack_start(bi, False, False, 0)
 
         # own server: topic URL + token
@@ -1418,7 +1406,6 @@ class SettingsWindow:
         sh["push_server"].set_active(cfg["mode"] == "server")
         sh["push_url"].set_text(cfg["url"])
         sh["push_token"].set_text(cfg["token"])
-        sh["push_up_token"].set_text(cfg["upstream_token"])
         self._push_show_builtin(sh, p)
         sh["push_mode_changed"]()
         sh["push_off"].set_no_show_all(True)
@@ -1444,7 +1431,7 @@ class SettingsWindow:
         mode = "builtin" if sh["push_builtin"].get_active() else "server"
         try:
             p.configure(sh["push_url"].get_text(), sh["push_token"].get_text(),
-                        enabled, mode, sh["push_up_token"].get_text())
+                        enabled, mode)
         except ValueError as exc:
             sh["push_msg"].set_text(str(exc))
             return

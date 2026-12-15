@@ -309,28 +309,6 @@ check(not ok and m.startswith("Too many"), "429 still reads as the quota")
 check(any("ntfy.sh answered 429" in l and "Retry-After: 600" in l and "daily message quota" in l
           for l in logged), "the log keeps ntfy.sh's own words and Retry-After")
 
-# --- 4e. optional ntfy.sh account token in built-in mode ---------------------------------
-B.push = fresh
-fresh._post = fake_post
-fresh.configure(enabled=True, mode="builtin")
-posted.clear()
-fresh.send(test=True)
-check("Authorization" not in posted[-1][2], "no ntfy.sh token: wake-up sent without one")
-fresh.configure(enabled=True, mode="builtin", upstream_token="tk_upstream")
-posted.clear()
-fresh.send(test=True)
-check(posted[-1][2].get("Authorization") == "Bearer tk_upstream"
-      and posted[-1][0].startswith(push.UPSTREAM), "ntfy.sh token sent with the wake-up")
-st = fresh.status()
-check(st["upstream_token_set"] and "tk_upstream" not in json.dumps(st),
-      "status says the token is set without showing it")
-fresh.configure(enabled=True, mode="builtin")
-check(fresh.settings()["upstream_token"] == "tk_upstream", "saving without it keeps the token")
-fresh.configure(enabled=True, mode="builtin", upstream_token="")
-check(fresh.settings()["upstream_token"] == "", "an empty token removes it")
-fresh.configure(enabled=False, mode="builtin")
-B.push = P
-
 # --- 5. over IPC, as `clippy iphone push` uses it ---------------------------------------
 from clippy import daemon, ipc   # noqa: E402
 isrv = ipc.Server(handler=lambda c: None, query=daemon._sync_query(None, B))
