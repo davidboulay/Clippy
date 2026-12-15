@@ -175,8 +175,12 @@ back to the computer. Set every input by hand.
 
 ## 5. Triggers
 
-**One gesture (no other app):** Settings → Accessibility → Touch → Back Tap:
-*Double Tap* = Send to Clippy, *Triple Tap* = Get from Clippy.
+**Back Tap (part of the setup, not optional):** Settings → Accessibility →
+Touch → Back Tap: *Double Tap* = Send to Clippy, *Triple Tap* = Get from
+Clippy. Without a trigger, each send or get means opening the Shortcuts app,
+so Clippy's setup shows this as its last step. On an iPad, or an iPhone
+without Back Tap: Control Center (*+ → Add a Control → Shortcuts*), the Action
+button, or a Home Screen widget.
 
 **Automatic send with the Clip app** (replaces the Velocity automation; keep
 Velocity's for a week, then delete it):
