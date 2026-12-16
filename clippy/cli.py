@@ -127,6 +127,15 @@ def _cmd_store() -> int:
             return 0
 
     entry_id = capture_current()
+    from . import capture as _capture
+    if entry_id and entry_id == _capture.last_twin:
+        # The same picture as an image already in history, re-encoded (Handy
+        # puts a saved image back this way after a dictation). That entry was
+        # moved to the front; it keeps its app and isn't synced again.
+        debuglog.log("store.pixel_twin", id=entry_id, app=app)
+        _send_current(entry_id)
+        ipc.send("refresh")
+        return 0
     if entry_id and app:
         try:
             storage.set_source(entry_id, app, local_only=(rule == "local"))

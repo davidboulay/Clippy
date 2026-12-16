@@ -24,6 +24,86 @@ _SOUND_DEBOUNCE = 1.5  # seconds
 # time) on the watcher, and captures before it stay silent.
 QUIET_ENV = "CLIPPY_QUIET_UNTIL"
 
+# Set by capture_current when the copied image has the same pixels as one
+# already in history (see _pixel_twin): the id of that entry, else None. The
+# _store hook then treats the copy as a put-back: no new tile, no sync.
+last_twin: Optional[int] = None
+
+# How many of the newest image entries a copy is compared with, and the
+# largest copy that is compared at all (decoding is the cost).
+_TWIN_RECENT = 10
+_TWIN_MAX_BYTES = 16 * 1024 * 1024
+
+
+def _decode(data: Optional[bytes] = None, path: Optional[str] = None):
+    """An RGBA GdkPixbuf of the image, or None. GdkPixbuf, not GTK."""
+    try:
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+        if path is not None:
+            pb = GdkPixbuf.Pixbuf.new_from_file(path)
+        else:
+            loader = GdkPixbuf.PixbufLoader()
+            loader.write(data)
+            loader.close()
+            pb = loader.get_pixbuf()
+        if pb is None:
+            return None
+        return pb if pb.get_has_alpha() else pb.add_alpha(False, 0, 0, 0)
+    except Exception:   # noqa: BLE001 - no GdkPixbuf, or a format it can't read
+        return None
+
+
+def _same_pixels(a, b) -> bool:
+    w, h = a.get_width(), a.get_height()
+    if (w, h) != (b.get_width(), b.get_height()):
+        return False
+    pa, pb = a.read_pixel_bytes().get_data(), b.read_pixel_bytes().get_data()
+    ra, rb = a.get_rowstride(), b.get_rowstride()
+    row = w * 4
+    if ra == rb == row:
+        return pa == pb
+    return all(pa[y * ra:y * ra + row] == pb[y * rb:y * rb + row] for y in range(h))
+
+
+def _pixel_twin(data: bytes) -> Optional[int]:
+    """The id of a recent image entry with exactly the same pixels as ``data``
+    but other bytes, or None.
+
+    Some apps put an image back on the clipboard re-encoded: Handy, after it
+    pastes a dictation, reads the saved image as a bitmap and writes it back as
+    a new PNG. Same picture, other bytes, so the hash check in add_image misses
+    it and history got a second tile of the same image. Only images of the
+    same size are decoded, and only the newest few."""
+    if len(data) > _TWIN_MAX_BYTES:
+        return None
+    try:
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+        recent = [e for e in storage.list_entries(limit=60)
+                  if e.kind == "image" and e.image_path][:_TWIN_RECENT]
+    except Exception:   # noqa: BLE001
+        return None
+    if not recent:
+        return None
+    new = _decode(data=data)
+    if new is None:
+        return None
+    for e in recent:
+        try:
+            info = GdkPixbuf.Pixbuf.get_file_info(e.image_path)
+        except Exception:   # noqa: BLE001
+            continue
+        if not info or info[0] is None or (info[1], info[2]) != (new.get_width(),
+                                                                  new.get_height()):
+            continue
+        old = _decode(path=e.image_path)
+        if old is not None and _same_pixels(new, old):
+            return e.id
+    return None
+
 
 def _starting_up() -> bool:
     import os
@@ -218,6 +298,8 @@ def capture_current(quiet: bool = False):
     Returns the new entry's id (int) if something was stored, else None — the
     id lets the daemon broadcast exactly this item over sync (not just "the
     newest", which is pinned-first)."""
+    global last_twin
+    last_twin = None
     types = clipboard.list_types()
     if not types:
         return None
@@ -278,11 +360,19 @@ def capture_current(quiet: bool = False):
             # separate rows under UNIQUE(kind, hash), so neither dedups the
             # other — and broadcast that duplicate back to the peer that sent
             # the file. Bump the entry we already have instead.
-            twin = storage.find_by_hash(hashlib.sha256(data).hexdigest(), "file")
+            digest = hashlib.sha256(data).hexdigest()
+            twin = storage.find_by_hash(digest, "file")
             if twin is not None:
                 debuglog.log("capture.file_echo", id=twin, bytes=len(data))
                 storage.touch(twin)
                 return None
+            if storage.find_by_hash(digest, "image") is None:
+                twin = _pixel_twin(data)
+                if twin is not None:
+                    debuglog.log("capture.pixel_twin", id=twin, bytes=len(data))
+                    storage.touch(twin)
+                    last_twin = twin
+                    return twin
             new_id = storage.add_image(data, image_mime)
     else:
         text_mime = clipboard.pick_text_type(types)

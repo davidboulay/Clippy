@@ -173,6 +173,55 @@ eng._seen_has = lambda h_: (sent_entries.append(h_), True)[1]
 eng._broadcast_entry(h.entry("dictated words"))
 check("sync never looks at it", sent_entries, [])
 
+print("same picture, other bytes (Handy puts a saved image back re-encoded)")
+try:
+    import gi  # noqa: E402
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf  # noqa: E402
+except (ImportError, ValueError):
+    GdkPixbuf = None    # CI installs no GTK: the check needs GdkPixbuf
+
+if GdkPixbuf is None:
+    print("  skipped: no GdkPixbuf")
+else:
+    pb = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 40, 30)
+    pb.fill(0x3366ccff)
+    png_a = pb.save_to_bufferv("png", ["compression"], ["0"])[1]
+    png_b = pb.add_alpha(False, 0, 0, 0).save_to_bufferv("png", ["compression"], ["9"])[1]
+    other = pb.copy()
+    other.fill(0x3366cdff)
+    png_c = other.save_to_bufferv("png", [], [])[1]
+    check("test images differ in bytes", png_a != png_b, True)
+
+
+    def copy_image(data, app):
+        h.sent = []
+        h.app = app
+        clipboard.list_types = lambda: ["image/png"]
+        clipboard.pick_image_type = lambda types: "image/png"
+        clipboard.read_bytes = lambda mime: data
+        capture._image_is_a_preview = lambda types: False
+        os.environ["CLIPBOARD_STATE"] = "data"
+        cli._cmd_store()
+        return h.sent
+
+
+    n0 = len(storage.list_entries(limit=1000))
+    sent = copy_image(png_a, "cosmicshot-region")
+    first = storage.list_entries(limit=1)[0]
+    check("screenshot stored", (first.kind, first.source_app), ("image", "cosmicshot-region"))
+    check("screenshot synced", any(x.startswith("_broadcast") for x in sent), True)
+    sent = copy_image(png_b, "com.mitchellh.ghostty")
+    check("re-encoded copy adds no tile", len(storage.list_entries(limit=1000)), n0 + 1)
+    check("it becomes the current clip", f"_current {first.id}" in sent, True)
+    check("not synced again", any(x.startswith("_broadcast") or x.startswith("iphone-announce")
+                                  for x in sent), False)
+    check("keeps its first app", storage.get(first.id).source_app, "cosmicshot-region")
+    sent = copy_image(png_c, "cosmicshot-region")
+    check("a picture one shade different is a new clip",
+          len(storage.list_entries(limit=1000)), n0 + 2)
+    check("and is synced", any(x.startswith("_broadcast") for x in sent), True)
+
 if FAILURES:
     print("\n" + "\n".join(FAILURES))
     sys.exit(1)
