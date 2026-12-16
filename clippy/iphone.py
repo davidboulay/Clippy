@@ -885,6 +885,13 @@ def _make_handler(bridge: Bridge):
         def _say(self, status: int, text: str):
             self._reply(status, (text + "\n").encode("utf-8"), message=text)
 
+        def _note(self, pid: str, what: str, status: int, detail: str):
+            """One line per Get/Send from a shortcut, with Clippy's answer.
+            iOS blocks an automation for a while after a run fails; this line
+            says whether the run reached Clippy, when, and what it got."""
+            ms = int((time.monotonic() - self._t0) * 1000)
+            _log(f"'{bridge._phone_name(pid)}' {what}: {status} {detail} ({ms} ms)")
+
         def _guard(self) -> Optional[str]:
             """Common checks; returns the phone id or answers and returns None."""
             if not source_allowed(self.client_address[0]):
@@ -929,6 +936,7 @@ def _make_handler(bridge: Bridge):
                         return
                 self._say(404, "Clippy: unknown request. Update the shortcut.")
                 return
+            self._t0 = time.monotonic()
             pid = self._guard()
             if pid is None:
                 return
@@ -942,14 +950,17 @@ def _make_handler(bridge: Bridge):
             except Refused as r:
                 bridge._record(pid, problem=r.problem or r.message)
                 self._say(r.status, r.message)
+                self._note(pid, "get", r.status, r.message)
                 return
             self._reply(200, body, ctype, message=msg, filename=name)
+            self._note(pid, "get", 200, f"{(ctype or '').split(';')[0]}, {len(body)} B")
 
         def do_POST(self):
             path = self.path.split("?", 1)[0]
             if path != API + "/clip":
                 self._say(404, "Clippy: unknown request. Update the shortcut.")
                 return
+            self._t0 = time.monotonic()
             pid = self._guard()
             if pid is None:
                 return
@@ -967,6 +978,7 @@ def _make_handler(bridge: Bridge):
                 bridge._record(pid, problem=msg)
                 self.close_connection = True
                 self._say(413, msg)
+                self._note(pid, "send", 413, msg)
                 return
             fd, tmp = tempfile.mkstemp(prefix="clippy-iphone-")
             hasher, got = hashlib.sha256(), 0
@@ -984,10 +996,12 @@ def _make_handler(bridge: Bridge):
             if got != length:
                 _safe_unlink(tmp)
                 bridge._record(pid, problem="upload cut off")
+                self._note(pid, "send", 0, f"upload cut off ({got} of {length} B)")
                 return
             if length == 0:
                 _safe_unlink(tmp)
                 self._say(400, "Clippy: the clipboard was empty. Nothing sent.")
+                self._note(pid, "send", 400, "empty")
                 return
             try:
                 msg = bridge.receive(pid, tmp, length, hasher.hexdigest(),
@@ -996,6 +1010,7 @@ def _make_handler(bridge: Bridge):
             except Refused as r:
                 bridge._record(pid, problem=r.problem or r.message)
                 self._say(r.status, r.message)
+                self._note(pid, "send", r.status, r.message)
                 return
             except Exception as exc:
                 _log(f"receive failed: {exc!r}")
@@ -1006,6 +1021,7 @@ def _make_handler(bridge: Bridge):
             finally:
                 _safe_unlink(tmp)
             self._say(200, msg)
+            self._note(pid, "send", 200, msg)
 
     return Handler
 

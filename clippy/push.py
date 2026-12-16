@@ -62,7 +62,10 @@ DEBOUNCE = 1.0            # seconds of quiet before the ping goes out
 # announced by the next one: the app fetches every waiting message), and after
 # ntfy.sh says the quota is used up, Clippy stops trying for QUOTA_PAUSE.
 # Refused requests may count against the quota too.
-MIN_GAP = 20.0
+# iOS blocks an automation for a while after a failed run ("Please wait
+# before trying again"); triggering it several times a minute makes that
+# likelier. A minute between pings keeps it rare.
+MIN_GAP = 60.0
 QUOTA_PAUSE = 3600.0
 _QUOTA = "Too many notifications today."
 TIMEOUT = 5.0

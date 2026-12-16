@@ -286,6 +286,16 @@ settings.set_value("sync_max_bytes", config.SYNC_MAX_DEFAULT)
 st, txt, _ = req("POST", "/clip", b"", {"Content-Type": "text/plain"}, auth=(pid, key))
 check(st == 400 and "empty" in txt, f"empty -> {st}")
 
+# Every Get and Send from a shortcut leaves one log line with Clippy's answer.
+time.sleep(0.2)
+logtxt = sync._SYNC_LOG.read_text()
+check(_re.search(r"' get: 200 \S+, \d+ B \(\d+ ms\)", logtxt) is not None,
+      "a Get is logged with its answer and duration")
+check(_re.search(r"' send: 200 .+ \(\d+ ms\)", logtxt) is not None, "a Send is logged")
+check(_re.search(r"' send: 413 Clippy: too large", logtxt) is not None,
+      "a refused Send is logged")
+check("' send: 400 empty" in logtxt, "an empty Send is logged")
+
 for addr, ok in (("192.168.1.5", True), ("10.1.2.3", True), ("172.20.10.3", True),
                  ("127.0.0.1", True), ("::1", True), ("::ffff:192.168.1.9", True),
                  ("fe80::1%en0", True), ("fd12::1", True),
