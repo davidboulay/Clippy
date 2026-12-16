@@ -473,6 +473,10 @@ popover.dropdown-popover {{
     background-color: {c['accent']}; color: {c['on_accent']}; border-radius: 14px;
     min-width: 28px; min-height: 28px; font-weight: bold; font-size: 14px;
 }}
+.heading-num {{
+    min-width: 20px; min-height: 20px; border-radius: 10px; font-size: 11.5px;
+}}
+.optional-heading .heading-num {{ color: {c['on_accent']}; }}
 .path-chip {{
     background-color: {c['field']}; border: 1px solid {c['border']}; border-radius: 7px;
     padding: 3px 9px; font-weight: bold; color: {c['text']};
