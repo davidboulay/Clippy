@@ -1252,7 +1252,7 @@ class SettingsWindow:
             "Wi‑Fi. Nothing is sent for passwords.\n\n"
             "The notification goes through the free ntfy.sh service, which allows "
             "<b>250 notifications a day</b> for your internet address: about 250 "
-            "copies a day. Copies less than 20 seconds apart share one "
+            "copies a day. Copies less than a minute apart share one "
             "notification. If the limit is reached, Clippy pauses for an hour; "
             "pull down in the ntfy app to see new clips meanwhile."), False, False, 0)
         sh["push_builtin"] = Gtk.RadioButton.new_with_label(
