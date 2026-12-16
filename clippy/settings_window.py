@@ -529,6 +529,18 @@ class SettingsWindow:
         page.pack_start(h, False, False, 0)
         return h
 
+    def _step_heading(self, page, n, text):
+        """A section heading with its step number in an accent badge."""
+        h = self._heading(page, text)
+        num = Gtk.Label(label=str(n))
+        num.get_style_context().add_class("step-num")
+        num.get_style_context().add_class("heading-num")
+        num.set_valign(Gtk.Align.CENTER)
+        h.pack_start(num, False, False, 0)
+        h.reorder_child(num, 0)
+        h.get_children()[1].set_hexpand(False)
+        return h
+
     def _card(self, page, heading=None, button=None):
         if heading:
             self._heading(page, heading, button)
@@ -745,15 +757,16 @@ class SettingsWindow:
                 recheck=firewall.iphone_block, on_fixed=fw_fixed)
             page.pack_start(card.widget, False, False, 0)
 
-        self._iphone_box = self._card(page, "Your devices")
+        # The setup reads as three numbered steps: link a device, Back Tap,
+        # then the optional automatic sending.
+        self._step_heading(page, 1, "Link your iPhone or iPad")
+        self._iphone_box = self._card(page)
         self._iphone_msg = self._footnote(page)
-
-        conn = self._card(page, "Connection")
-        self._iphone_where = self._row(conn, "This computer", " ")
 
         # Part of the setup, not optional: without it, sending or getting a
         # clip means opening the Shortcuts app every time.
-        quick = self._card(page, "Send and get")
+        self._step_heading(page, 2, "Send and get with Back Tap")
+        quick = self._card(page)
         self._row(quick, "Back Tap",
                   "Tap the back of the iPhone twice to send, three times to get. "
                   "On an iPad: Control Center or a widget.",
@@ -770,6 +783,11 @@ class SettingsWindow:
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         head.get_style_context().add_class("card-heading")
         head.get_style_context().add_class("optional-heading")
+        num = Gtk.Label(label="3")
+        num.get_style_context().add_class("step-num")
+        num.get_style_context().add_class("heading-num")
+        num.set_valign(Gtk.Align.CENTER)
+        head.pack_start(num, False, False, 0)
         hl = Gtk.Label(label="Automatic sending", xalign=0.0)
         head.pack_start(hl, False, False, 0)
         pill = Gtk.Label(label="Optional")
@@ -805,6 +823,10 @@ class SettingsWindow:
                   sized(self._button("Show the steps",
                                      lambda _b: self._open_sheet("tether", direct=True))),
                   icon="clippy-hotspot-symbolic")
+        # Where the shortcuts reach this computer: information, not a step,
+        # so a quiet line at the end rather than a card between the steps.
+        self._iphone_where = self._footnote(page)
+        self._iphone_where.set_margin_top(18)
         self._sheet = None
         self._refresh_iphones()
 
@@ -1578,8 +1600,7 @@ class SettingsWindow:
                      f"Not listening: port {st['port']} may be in use. Restart Clippy.")
         else:
             state = "Starts listening when you add an iPhone."
-        self._iphone_where.set_text(state)
-        self._iphone_where.show()
+        self._iphone_where.set_text("This computer: " + state[0].lower() + state[1:])
 
     def _iphone_row(self, p):
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
