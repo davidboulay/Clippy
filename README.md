@@ -430,6 +430,8 @@ from the notice at the top of the iOS sync page.
 
 <img src="docs/screenshot-ios-auto.png" width="480" alt="Optional automatic sending: install the Clip app with AltStore (recommended) or TestFlight">
 
+<img src="docs/screenshot-ios-bluetooth.png" width="480" alt="The two pages of Skip sending when this computer is off. Page 1, on the computer: a green Connected to iPhone status, a Keep connected switch and a Forget this iPhone button. Page 2, on the iPhone: the two Bluetooth automations side by side, Laptop connected with the text on and Laptop disconnected with the text off, each with a picture of its actions">
+
 ### Security and limits
 
 - Each device gets its own key from the link code. Every request is signed
