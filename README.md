@@ -65,7 +65,8 @@ The same panel and history engine run on both platforms:
 - **Encrypted LAN sync** (opt-in) — share the clipboard across paired devices:
   text, images, and **any file**, with previews and a size cap you control.
 - **iOS sync** (Linux, opt-in) — send text and images between your iPhone or
-  iPad and Clippy with iOS Shortcuts: by Back Tap, or every copy automatically.
+  iPad and Clippy with iOS Shortcuts: by Back Tap, or every copy automatically
+  in both directions.
 - **Settings in one window** — General, History, Desktop sync, iOS sync and
   About pages, with fixes (like a firewall that blocks sync) offered as a button.
 - **Local-only storage** — SQLite + files under your data dir; nothing leaves
@@ -373,7 +374,7 @@ There is no App Store app. Clippy gives you four shortcuts for Apple's
 **Shortcuts** app, and they talk to Clippy on your local network. Nothing goes
 through a cloud.
 
-<img src="docs/screenshot-ios-sync.png" width="660" alt="Clippy settings, iOS sync page: two linked devices, the connection, and three optional faster ways to send: Back Tap, automatic sending and the hotspot">
+<img src="docs/screenshot-ios-sync.png" width="660" alt="Clippy settings, iOS sync page in four numbered steps: 1 link your iPhone or iPad, with two linked devices; 2 send and get with Back Tap; 3 optional, automatic from the iPhone to this computer, with sub-points A and B; 4 optional, automatic from this computer to the iPhone">
 
 ### Set it up
 
@@ -399,10 +400,10 @@ through a cloud.
 ### Send and get clips
 
 Tap the back of the iPhone twice to send its clipboard to the computer, three
-times to get the computer's latest clip. Two optional extras make it
+times to get the computer's latest clip. Three optional extras make it
 automatic. Clippy shows the steps for each one on the iOS sync page.
 
-- **Every copy, automatically** (optional): this needs the free
+- **Every iPhone copy arrives on the computer** (optional): this needs the free
   [Clip](https://altstore.io/) app on iOS 27 or later, from AltStore
   (recommended) or as a TestFlight beta. In Clippy, click **Set up…** on the
   iOS sync page. The illustrated
@@ -415,6 +416,17 @@ automatic. Clippy shows the steps for each one on the iOS sync page.
   pairs the iPhone and shows how to build the automations, with pictures; the
   same steps are in
   [docs/iphone-shortcut.md](docs/iphone-shortcut.md#5-triggers).
+- **Every copy on the computer arrives on the iPhone** (optional): this needs
+  the free **ntfy** app. Clippy sends it a small notification, *New clip on
+  your computer*, and an iPhone automation then fetches the clip over your
+  local network. The clip itself is never in the notification.
+
+Once set up, both directions also work while the iPhone is locked. The setup
+pages list the iPhone settings for that, and for keeping the iPhone silent.
+
+**Updating from before 1.12.0?** Three shortcuts changed: *Send to Clippy*,
+*Get from Clippy* and *Automatic send with the Clip app*. Install them again
+from the notice at the top of the iOS sync page.
 
 <img src="docs/screenshot-ios-auto.png" width="480" alt="Optional automatic sending: install the Clip app with AltStore (recommended) or TestFlight">
 
@@ -503,7 +515,7 @@ What a report contains:
 - how many clips are in history by type, and how many times the panel was
   opened and a clip pasted from it since the last report.
 
-<img src="docs/screenshot-privacy.png" width="600" alt="Clippy settings, About page: the Privacy card with the Share anonymous usage stats switch turned on">
+<img src="docs/screenshot-privacy.png" width="600" alt="Clippy settings, About page, version 1.12.0: the Privacy card with the Share anonymous usage stats switch turned on">
 
 It never contains clipboard content, file names, device or host names, or
 anything you type. Run `clippy stats show` to print the exact report. When you
