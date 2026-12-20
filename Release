@@ -1,0 +1,23 @@
+Architectures: all
+Codename: stable
+Components: main
+Date: Sun, 20 Dec 2026 17:43:38 +0000
+Label: Clippy
+Origin: Clippy
+Suite: stable
+MD5Sum:
+ 94dddf5928059cc09196eca3dedc3068            65684 Packages
+ 6844865bbbeac18bb5dadd5c0ac2d2d3             7760 Packages.gz
+ b5eee84f6ec98c0b597d415df9d75c5d              134 Release
+SHA1:
+ 4b251c93d547a459f960d77cc632d1ac01661d99            65684 Packages
+ 3f007181ff8d423a598a408a25a2d6c7d6f3d969             7760 Packages.gz
+ 1f88a1411ea76495fe8d4f822bcae386296d8938              134 Release
+SHA256:
+ bb887b2b79371b4dacafbef901d3ea77d2d5832c7952f0d1f348aff4b0864a6c            65684 Packages
+ 502faccbfaf29f11f454d23c3c7ce351b22a5b28491ac3f8cd0374a3d18d9436             7760 Packages.gz
+ a1b0b29d4e0cfa8e4bf307c0c2a9c249145876f1b1927fcf37a2e7c42e4fe8fd              134 Release
+SHA512:
+ 9d32d9b8f481680aaa858e2d89d773593c540e4e3385b402e7bdc660da715ace4ae0dbc07ed620c2614c27d9d57aaa03cb9dc824b92965783537091f35ec9cdf            65684 Packages
+ e611cbc81adf5056a9798a4b7249f4599f3daa0f51827b59cc370d03ba8ea0e9bae881f976de1c0aa8fd62ecd5442f6280df9714b15fdd5bff29e0e62fba2c2c             7760 Packages.gz
+ 216ac5be1b5a173445f2da3ded49c9002bb87bccca436ae89a85bffd3274f1ce642bdfb0522ce170ce7efea708287115dbeae3a5a73683d848bb5d16da4f899a              134 Release
