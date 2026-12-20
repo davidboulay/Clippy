@@ -357,13 +357,13 @@ scrollbar slider:active {{ background-color: {c['accent']}; }}
 .settings-body {{ background-color: {c['bg']}; }}
 .sidebar-pane {{
     background-color: {c['field']}; border-right: 1px solid {c['border']};
-    padding: 16px 10px;
+    padding: 18px 12px;
 }}
 .sidebar-brand {{ color: {c['text']}; font-size: 15px; font-weight: bold; margin: 0 6px 12px 6px; }}
 list.sidebar {{ background-color: transparent; border: none; }}
 list.sidebar row {{
     background-color: transparent; background-image: none; color: {c['text']};
-    border-radius: 8px; padding: 6px 10px; margin-bottom: 2px; outline: none;
+    border-radius: 9px; padding: 8px 12px; margin-bottom: 2px; outline: none;
 }}
 list.sidebar row:hover {{ background-color: {c['tile_hover']}; }}
 list.sidebar row:selected {{ background-color: {c['accent_soft']}; color: {c['text']}; }}
@@ -371,14 +371,16 @@ list.sidebar row image {{ color: {c['dim']}; }}
 list.sidebar row:selected image {{ color: {c['accent']}; }}
 
 .settings-scroll, .settings-scroll viewport {{ background-color: {c['bg']}; border: none; }}
-.settings-page {{ background-color: {c['bg']}; padding: 22px 28px 28px 28px; }}
-.page-title {{ color: {c['text']}; font-size: 20px; font-weight: bold; }}
-.page-desc {{ color: {c['dim']}; font-size: 12.5px; margin-bottom: 4px; }}
-.card-heading {{ color: {c['text']}; font-size: 13px; font-weight: bold; margin: 16px 2px 6px 2px; }}
-.card {{ background-color: {c['tile']}; border: 1px solid {c['border']}; border-radius: 12px; }}
-.card-row {{ padding: 10px 14px; }}
-separator.card-sep {{ background-color: {c['border']}; min-height: 1px; margin: 0 14px; }}
-.card-note {{ color: {c['dim2']}; font-size: 11.5px; margin: 6px 4px 0 4px; }}
+/* One spacing scale: 32 around a page, 24 between sections, 8 from a
+   heading to its card, 16 inside a card. The same on every side. */
+.settings-page {{ background-color: {c['bg']}; padding: 28px 32px 32px 32px; }}
+.page-title {{ color: {c['text']}; font-size: 22px; font-weight: bold; }}
+.page-desc {{ color: {c['dim']}; font-size: 12.5px; margin-bottom: 0; }}
+.card-heading {{ color: {c['text']}; font-size: 13px; font-weight: bold; margin: 24px 4px 8px 4px; }}
+.card {{ background-color: {c['tile']}; border: 1px solid {c['border']}; border-radius: 14px; }}
+.card-row {{ padding: 12px 16px; }}
+separator.card-sep {{ background-color: {c['border']}; min-height: 1px; margin: 0 16px; }}
+.card-note {{ color: {c['dim2']}; font-size: 11.5px; margin: 8px 4px 0 4px; }}
 .settings-label {{ color: {c['text']}; font-size: 13.5px; }}
 .settings-desc {{ color: {c['dim']}; font-size: 11.5px; }}
 .section-title {{ color: {c['dim']}; font-size: 11px; font-weight: bold; margin-top: 14px; margin-bottom: 4px; }}
@@ -386,7 +388,7 @@ separator.card-sep {{ background-color: {c['border']}; min-height: 1px; margin: 
 
 .shortcut-btn, .normal-btn {{
     background-color: {c['field']}; background-image: none; box-shadow: none; text-shadow: none;
-    color: {c['text']}; border: 1px solid {c['border']}; border-radius: 8px; padding: 4px 12px;
+    color: {c['text']}; border: 1px solid {c['border']}; border-radius: 9px; padding: 5px 14px;
 }}
 .shortcut-btn:hover, .normal-btn:hover {{ background-color: {c['field_hover']}; }}
 .shortcut-btn.capturing {{ border-color: {c['accent']}; color: {c['accent']}; }}
@@ -427,13 +429,14 @@ popover.dropdown-popover {{
 .add-row label, .add-row image {{ color: {c['accent']}; }}
 
 /* Optional, secondary setup: no fill, dashed edge, an "Optional" pill */
-.optional-heading {{ margin-top: 26px; }}
+.optional-heading {{ margin-top: 24px; }}
 .optional-heading label {{ color: {c['dim']}; }}
 .pill {{
     background-color: {c['field']}; border: 1px solid {c['border']}; border-radius: 9px;
     padding: 0 8px; font-size: 10.5px; font-weight: bold; color: {c['dim']};
 }}
-.card.card-optional {{ background-color: transparent; border: 1px dashed {c['border']}; }}
+/* The pill says "Optional"; the card itself looks like the others. */
+.card.card-optional {{ background-color: {c['tile']}; border: 1px solid {c['border']}; }}
 
 .guide-shot {{ border-radius: 12px; }}
 
@@ -455,6 +458,8 @@ popover.dropdown-popover {{
 .status-pill.linked label {{ color: #30d158; }}
 .status-pill.problem {{ background-color: rgba(255, 69, 58, 0.14); border-color: rgba(255, 69, 58, 0.6); }}
 .status-pill.problem label {{ color: #ff453a; }}
+.status-pill.idle {{ border-color: {c['border']}; }}
+.status-pill.idle label {{ color: {c['text']}; }}
 
 .row-icon {{
     background-color: {c['accent_soft']}; border-radius: 9px;
@@ -477,6 +482,17 @@ popover.dropdown-popover {{
     min-width: 20px; min-height: 20px; border-radius: 10px; font-size: 11.5px;
 }}
 .optional-heading .heading-num {{ color: {c['on_accent']}; }}
+/* Something to read once and close: accent edge, soft accent fill. */
+.notice-card {{
+    background-color: {c['accent_soft']}; border: 1px solid {c['accent']};
+    border-radius: 14px; padding: 14px 16px; margin-top: 16px;
+}}
+/* A sub-point of a numbered section: the same circle, outlined, not filled. */
+.sub-num {{
+    background-color: transparent; color: {c['accent']};
+    border: 1.5px solid {c['accent']}; border-radius: 10px;
+    min-width: 17px; min-height: 17px; font-weight: bold; font-size: 11.5px;
+}}
 .path-chip {{
     background-color: {c['field']}; border: 1px solid {c['border']}; border-radius: 7px;
     padding: 3px 9px; font-weight: bold; color: {c['text']};

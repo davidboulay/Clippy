@@ -408,9 +408,12 @@ automatic. Clippy shows the steps for each one on the iOS sync page.
   iOS sync page. The illustrated
   [step-by-step guide](https://davidboulay.com/apps/clippy/install-clip/) shows
   every screen.
-- **When the computer uses the iPhone's hotspot**: two extra iPhone
-  automations keep automatic sending on. Clippy shows how to build them, with
-  pictures; the same steps are in
+- **Skip sending when the computer is off** (optional, Linux): Clippy keeps
+  a Bluetooth link to the iPhone, and two iPhone automations note whether the
+  computer is near. The iPhone then stays quiet while the computer is off or
+  asleep, and automatic sending also works on the iPhone's hotspot. Clippy
+  pairs the iPhone and shows how to build the automations, with pictures; the
+  same steps are in
   [docs/iphone-shortcut.md](docs/iphone-shortcut.md#5-triggers).
 
 <img src="docs/screenshot-ios-auto.png" width="480" alt="Optional automatic sending: install the Clip app with AltStore (recommended) or TestFlight">

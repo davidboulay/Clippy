@@ -67,13 +67,39 @@ API = "/iphone/v1"
 # because Save File doesn't create a missing folder. The tethering automations
 # (Laptop connected / disconnected) are a tutorial, not a link: their Bluetooth
 # trigger names one computer. Build steps: docs/iphone-shortcut.md.
+# Raised when a shared shortcut changes in a way people who already installed
+# it should pick up; Settings then shows a notice to them once (not to a new
+# install). SHORTCUTS_RENEWED: which entries of SHORTCUTS to install again.
+#   2 (2026-12-20): Send to Clippy and Get from Clippy show their banner
+#   without sound; Automatic send stays quiet while the computer is off.
+SHORTCUTS_REV = 2
+SHORTCUTS_RENEWED = (2, 3, 4)
+
+
+def shortcuts_notice(seen, has_phones: bool):
+    """Should Settings tell this person to install the changed shortcuts
+    again? Returns (show, value to store, or None to leave it).
+
+    ``seen`` is the stored revision, None when nothing was ever decided.
+    Nobody has linked an iPhone on a new install, so it gets the current
+    revision at once and never sees a notice: the codes it scans are the new
+    ones. Someone with a linked iPhone and an older revision installed the
+    old shortcuts, and sees it until they close it."""
+    if seen is None and not has_phones:
+        return False, SHORTCUTS_REV
+    return (seen or 0) < SHORTCUTS_REV, None
+
+
 SHORTCUTS = (
     ("Clippy Sign", "https://www.icloud.com/shortcuts/1af75bc68f714776a6ea4179c26bdef0"),
     ("Clippy Link", "https://www.icloud.com/shortcuts/3f1679f92c804594b1b0b771822c2f5a"),
-    ("Send to Clippy", "https://www.icloud.com/shortcuts/a03aa44c43fb4393b7a167d69aa42861"),
-    ("Get from Clippy", "https://www.icloud.com/shortcuts/2e5b79548ea84fbfac0d9c4943f5b3e8"),
+    ("Send to Clippy", "https://www.icloud.com/shortcuts/7a878040d94a4beb9ee0f0097eb2ceb3"),
+    ("Get from Clippy", "https://www.icloud.com/shortcuts/fd1d8b5213fb423c878a23ab7b0e408d"),
+    # Reshared 2026-12-20: also reads clippy-near-laptop.txt on Wi-Fi, so it
+    # stays quiet while the computer is off (see clippy/btlink.py). Without
+    # that file it sends as before.
     ("Automatic send with the Clip app",
-     "https://www.icloud.com/shortcuts/3e02756907c547208967fb9997734920"),
+     "https://www.icloud.com/shortcuts/de5033307a28489f920e59d4be116851"),
     # Computer -> iPhone (clippy/push.py): on an ntfy notification titled
     # "Clippy", run Get from Clippy. No Wi-Fi check: with the built-in server
     # the notification only arrives where the computer is reachable.

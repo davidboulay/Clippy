@@ -61,6 +61,9 @@ DEFAULTS: Dict[str, Any] = {
     "auto_check_updates": True,
     # State (not a user-facing pref): unix time of the last automatic check.
     "last_update_check": 0,
+    # State: the iphone.SHORTCUTS_REV whose notice was read (None: never
+    # decided; a new install is set to the current one without a notice).
+    "shortcuts_rev_seen": None,
     # Anonymous usage stats (see telemetry.py). On by default.
     "usage_stats": True,
     # State: random id for usage stats only, unrelated to the sync device id.

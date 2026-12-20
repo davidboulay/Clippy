@@ -326,6 +326,20 @@ check(B.remove_phone("david's iphone") == "David's iPhone", "remove by name")
 st, txt, _ = req("GET", "/hello", auth=(pid, key))
 check(st == 401 and "removed" in txt, f"removed phone -> {txt.strip()}")
 
+# --- the "shortcuts changed" notice: for people who update, never a new install ------
+REV = iphone.SHORTCUTS_REV
+check(iphone.shortcuts_notice(None, False) == (False, REV),
+      "new install, no iPhone linked: no notice, marked as current")
+check(iphone.shortcuts_notice(REV, True) == (False, None),
+      "new install after linking its first iPhone: still no notice")
+check(iphone.shortcuts_notice(None, True) == (True, None),
+      "an iPhone linked before this version: notice")
+check(iphone.shortcuts_notice(REV - 1, True) == (True, None),
+      "an older revision read: notice for the newer one")
+check(iphone.shortcuts_notice(REV, False) == (False, None), "closed: stays closed")
+check(all(0 <= i < len(iphone.SHORTCUTS) for i in iphone.SHORTCUTS_RENEWED),
+      "the renewed shortcuts exist")
+
 B.stop()
 print("\nALL OK" if not fails else f"\n{fails} FAILED")
 raise SystemExit(1 if fails else 0)

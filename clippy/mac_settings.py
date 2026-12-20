@@ -210,8 +210,8 @@ class SettingsController(NSObject):
                                   bool(settings.get("usage_stats")),
                                   self, b"toggleStats:")
         self.stats_cb.setToolTip_(
-            "Once a day: app version, macOS version and which features are on. "
-            "Never clipboard content or names. Run `clippy stats show` to see it.")
+            "Anonymous. It only shows me which features people use, so I "
+            "can improve Clippy. Never what you copy.")
         view.addSubview_(self.stats_cb)
 
         y -= 44
