@@ -94,7 +94,7 @@ SHORTCUTS = (
     ("Clippy Sign", "https://www.icloud.com/shortcuts/1af75bc68f714776a6ea4179c26bdef0"),
     ("Clippy Link", "https://www.icloud.com/shortcuts/3f1679f92c804594b1b0b771822c2f5a"),
     ("Send to Clippy", "https://www.icloud.com/shortcuts/7a878040d94a4beb9ee0f0097eb2ceb3"),
-    ("Get from Clippy", "https://www.icloud.com/shortcuts/fd1d8b5213fb423c878a23ab7b0e408d"),
+    ("Get from Clippy", "https://www.icloud.com/shortcuts/66db57c393334196bdff513af975294f"),
     # Reshared 2026-12-20: also reads clippy-near-laptop.txt on Wi-Fi, so it
     # stays quiet while the computer is off (see clippy/btlink.py). Without
     # that file it sends as before.

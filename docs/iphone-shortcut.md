@@ -12,7 +12,7 @@ these links on the iPhone, in this order:
 1. [Clippy Sign](https://www.icloud.com/shortcuts/1af75bc68f714776a6ea4179c26bdef0)
 2. [Clippy Link](https://www.icloud.com/shortcuts/3f1679f92c804594b1b0b771822c2f5a)
 3. [Send to Clippy](https://www.icloud.com/shortcuts/7a878040d94a4beb9ee0f0097eb2ceb3)
-4. [Get from Clippy](https://www.icloud.com/shortcuts/fd1d8b5213fb423c878a23ab7b0e408d)
+4. [Get from Clippy](https://www.icloud.com/shortcuts/66db57c393334196bdff513af975294f)
 5. [Automatic send with the Clip app](https://www.icloud.com/shortcuts/de5033307a28489f920e59d4be116851)
    (its trigger is Clip from TestFlight; with Clip from AltStore, pick Clip
    again in the trigger)
