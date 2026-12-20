@@ -319,6 +319,34 @@ def _cmd_iphone_push(args) -> int:
     return 0
 
 
+_BLUETOOTH_STATES = {
+    "unavailable": "No Bluetooth on this computer.",
+    "no_adapter": "No Bluetooth on this computer.",
+    "off": "Bluetooth is off.",
+    "unpaired": "No iPhone is paired. Pair one in Settings → iOS sync.",
+    "paired": "{name} is paired; the link is off ('clippy iphone bluetooth on').",
+    "searching": "On. Looking for {name}…",
+    "connected": "On. Connected to {name}.",
+}
+
+
+def _cmd_iphone_bluetooth(action: str) -> int:
+    """clippy iphone bluetooth [status|on|off]: the link Clippy keeps (Linux)."""
+    import json
+    from . import ipc
+    if not ipc.daemon_running():
+        print("clippy: daemon is not running.", file=sys.stderr)
+        return 1
+    reply = ipc.send("iphone-bluetooth-status" if action == "status"
+                     else f"iphone-bluetooth-set {action}")
+    if reply is None or reply.startswith("err"):
+        print(f"clippy: {reply or 'no response from daemon'}", file=sys.stderr)
+        return 1
+    st = json.loads(reply)
+    print(_BLUETOOTH_STATES[st["state"]].format(name=st["name"] or "the iPhone"))
+    return 0
+
+
 def _cmd_iphone(action: str, arg: str) -> int:
     import json
     from . import ipc
@@ -569,6 +597,12 @@ def main(argv=None) -> int:
     push_sub.add_parser("off", help="turn the ping off (keeps the topic)")
     push_sub.add_parser("test", help="send a test ping now")
 
+    bt_p = ip_sub.add_parser(
+        "bluetooth", help="keep a Bluetooth link to the paired iPhone "
+                          "(status, on, off; Linux)")
+    bt_p.add_argument("bluetooth_action", nargs="?", default="status",
+                      choices=("status", "on", "off"))
+
     clear_p = sub.add_parser("clear", help="wipe clipboard history")
     clear_p.add_argument("--all", action="store_true", help="also remove pinned items")
 
@@ -600,6 +634,8 @@ def main(argv=None) -> int:
         action = args.iphone_action or "list"
         if action == "push":
             return _cmd_iphone_push(args)
+        if action == "bluetooth":
+            return _cmd_iphone_bluetooth(args.bluetooth_action)
         arg = {"add": " ".join(getattr(args, "name", []) or []),
                "link": getattr(args, "id", ""),
                "remove": " ".join(getattr(args, "ref", []) or [])}.get(action, "")

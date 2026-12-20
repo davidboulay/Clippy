@@ -14,7 +14,8 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")  # else an unversioned Gdk import can grab GTK4
-from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, PangoCairo  # noqa: E402
 
 from . import config, settings, setup, sound, storage, updates
 
@@ -100,6 +101,25 @@ def _qr_pixbuf(text: str, scale: int = 5):
         return loader.get_pixbuf()
     except Exception:
         return None
+
+
+class Badge(Gtk.Label):
+    """The circle around a step number or a sub-point letter. A label centers
+    its line box, which leaves room under the baseline for descenders, so a
+    digit or a capital sits a little high in a small circle. This draws the
+    glyph centered on its ink instead; the CSS still draws the circle."""
+
+    def do_draw(self, cr):
+        ctx = self.get_style_context()
+        w, h = self.get_allocated_width(), self.get_allocated_height()
+        Gtk.render_background(ctx, cr, 0, 0, w, h)
+        Gtk.render_frame(ctx, cr, 0, 0, w, h)
+        layout = self.create_pango_layout(self.get_text())
+        ink, _logical = layout.get_pixel_extents()
+        Gdk.cairo_set_source_rgba(cr, ctx.get_color(ctx.get_state()))
+        cr.move_to((w - ink.width) / 2 - ink.x, (h - ink.height) / 2 - ink.y)
+        PangoCairo.show_layout(cr, layout)
+        return True
 
 
 def _accent_icon(name, size, widget=None):
@@ -481,9 +501,31 @@ class SettingsWindow:
         self.window.set_type_hint(Gdk.WindowTypeHint.DIALOG)
         self.window.set_position(Gtk.WindowPosition.CENTER)
         self.window.connect("delete-event", lambda *_: (self.hide(), True)[1])
+        # A modal sheet blocks every window of its group. Without a group of
+        # its own that is the whole app, the clipboard panel included: its
+        # tiles couldn't be clicked while a sheet was open (2026-12-20).
+        self._group = Gtk.WindowGroup()
+        self._group.add_window(self.window)
         self.window.connect("key-press-event", self._on_key)
 
         self._build()
+        self._fit_height()
+
+    def _fit_height(self):
+        """Open tall enough for the longest page, so no page scrolls by a
+        few rows; still capped to what fits on the smallest screen."""
+        width = 860 - 200      # the window less the sidebar
+        need = 0
+        for sc in self._stack.get_children():
+            page = sc.get_child()
+            if isinstance(page, Gtk.Viewport):
+                page = page.get_child()
+            if page is None:
+                continue
+            page.show_all()
+            need = max(need, page.get_preferred_height_for_width(width)[1])
+        self._natural_height = need
+        self.window.set_default_size(860, min(max(640, need + 4), self._screen_cap()))
 
     # -- layout helpers -------------------------------------------------
     # The window is a sidebar of pages; each page is a title and grouped
@@ -532,7 +574,7 @@ class SettingsWindow:
     def _step_heading(self, page, n, text):
         """A section heading with its step number in an accent badge."""
         h = self._heading(page, text)
-        num = Gtk.Label(label=str(n))
+        num = Badge(label=str(n))
         num.get_style_context().add_class("step-num")
         num.get_style_context().add_class("heading-num")
         num.set_valign(Gtk.Align.CENTER)
@@ -559,10 +601,16 @@ class SettingsWindow:
         card.pack_start(widget, False, False, 0)
         return widget
 
-    def _row(self, card, label, desc=None, control=None, icon=None):
+    def _row(self, card, label, desc=None, control=None, icon=None, letter=None):
         """A card row; returns its description label (to update it later).
-        ``icon`` names a symbolic icon shown in an accent tile on the left."""
+        ``icon`` names a symbolic icon shown in an accent tile on the left.
+        ``letter`` marks a sub-point (A, B) in an outlined circle before it."""
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        if letter:
+            mark = Badge(label=letter)
+            mark.get_style_context().add_class("sub-num")
+            mark.set_valign(Gtk.Align.CENTER)
+            row.pack_start(mark, False, False, 0)
         if icon:
             tile = Gtk.Box()
             tile.get_style_context().add_class("row-icon")
@@ -730,6 +778,42 @@ class SettingsWindow:
         box.pack_start(lbl, False, False, 0)
         return lbl
 
+    def _shortcuts_notice(self, page, bridge):
+        """For someone who already linked an iPhone: some shared shortcuts
+        changed (iphone.SHORTCUTS_REV), so the ones on the phone are old.
+        Shown until closed. A new install gets the new ones and no notice."""
+        from . import iphone
+        show, store = iphone.shortcuts_notice(
+            settings.get("shortcuts_rev_seen"), bridge.has_phones())
+        if store is not None:
+            settings.set_value("shortcuts_rev_seen", store)
+        if not show:
+            return
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.get_style_context().add_class("notice-card")
+        title = Gtk.Label(label="Three shortcuts changed: install them again")
+        title.set_xalign(0.0)
+        title.get_style_context().add_class("mini-title")
+        box.pack_start(title, False, False, 0)
+        names = ", ".join(f"<b>{GLib.markup_escape_text(iphone.SHORTCUTS[i][0])}</b>"
+                          for i in iphone.SHORTCUTS_RENEWED)
+        box.pack_start(self._text(
+            f"{names}. The new ones show their banner without sound, and stop "
+            "trying to send while this computer is off. On the iPhone, delete "
+            "the old three, then scan the new codes."), False, False, 0)
+
+        def close(_b):
+            settings.set_value("shortcuts_rev_seen", iphone.SHORTCUTS_REV)
+            box.hide()
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row.pack_start(self._button(
+            "Show the new codes…",
+            lambda _b: self._open_sheet("renew", direct=True), "primary-btn"),
+            False, False, 0)
+        row.pack_start(self._button("Close", close), False, False, 0)
+        box.pack_start(row, False, False, 2)
+        page.pack_start(box, False, False, 0)
+
     def _build_iphone_section(self, page):
         """Your iPhones, the connection, and optional automatic sending.
 
@@ -737,6 +821,8 @@ class SettingsWindow:
         shortcuts, scan one code, done; automatic sending is a later, optional
         step because it needs the Clip app."""
         bridge = getattr(self._controller, "bridge", None)
+        if bridge is not None:
+            self._shortcuts_notice(page, bridge)
         if bridge is None:
             self._footnote(page, "The iPhone bridge failed to start. Restart Clippy.")
             return
@@ -780,24 +866,28 @@ class SettingsWindow:
         opt.set_no_show_all(True)
         self._auto_section = opt
         page.pack_start(opt, False, False, 0)
-        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        head.get_style_context().add_class("card-heading")
-        head.get_style_context().add_class("optional-heading")
-        num = Gtk.Label(label="3")
-        num.get_style_context().add_class("step-num")
-        num.get_style_context().add_class("heading-num")
-        num.set_valign(Gtk.Align.CENTER)
-        head.pack_start(num, False, False, 0)
-        hl = Gtk.Label(label="Automatic sending", xalign=0.0)
-        head.pack_start(hl, False, False, 0)
-        pill = Gtk.Label(label="Optional")
-        pill.get_style_context().add_class("pill")
-        head.pack_start(pill, False, False, 0)
-        opt.pack_start(head, False, False, 0)
-        auto = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        auto.get_style_context().add_class("card")
-        auto.get_style_context().add_class("card-optional")
-        opt.pack_start(auto, False, False, 0)
+        # Two directions, set up independently: each is its own numbered
+        # section, built like sections 1 and 2 (heading, then one card).
+        def direction(number, title):
+            head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            head.get_style_context().add_class("card-heading")
+            head.get_style_context().add_class("optional-heading")
+            num = Badge(label=number)
+            num.get_style_context().add_class("step-num")
+            num.get_style_context().add_class("heading-num")
+            num.set_valign(Gtk.Align.CENTER)
+            head.pack_start(num, False, False, 0)
+            pill = Gtk.Label(label="Optional")
+            pill.get_style_context().add_class("pill")
+            head.pack_start(pill, False, False, 0)
+            head.pack_start(Gtk.Label(label=title, xalign=0.0), False, False, 0)
+            opt.pack_start(head, False, False, 0)
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            card.get_style_context().add_class("card")
+            card.get_style_context().add_class("card-optional")
+            opt.pack_start(card, False, False, 0)
+            return card
+        auto = direction("3", "Automatic: iPhone to this computer")
         # The three buttons share one width, so the column lines up.
         same = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
 
@@ -809,20 +899,21 @@ class SettingsWindow:
                   "on. Needs the free Clip app and shortcut 5.",
                   sized(self._button("Set up…",
                                      lambda _b: self._open_sheet("s3a", direct=True))),
-                  icon="clippy-autosend-symbolic")
+                  icon="clippy-autosend-symbolic", letter="A")
+        # Its companion: without it, the iPhone tries to send while this
+        # computer is off. Named by what it does; the hotspot is a side benefit.
+        self._bt_row_btn = sized(self._button(
+            "Set up…", lambda _b: self._open_sheet("tether", direct=True)))
+        self._bt_row_desc = self._row(
+            auto, "Skip sending when this computer is off", " ",
+            self._bt_row_btn, icon="clippy-bluetooth-symbolic", letter="B")
+        auto = direction("4", "Automatic: this computer to iPhone")
         self._row(auto, "Every copy here arrives on the iPhone",
                   "Copy here, paste on the iPhone a few seconds later, while it is "
                   "on this computer's network. Needs the free ntfy app and shortcut 6.",
                   sized(self._button("Set up…",
                                      lambda _b: self._open_sheet("push", direct=True))),
                   icon="clippy-autoreceive-symbolic")
-        self._row(auto, "Also when this computer uses your iPhone's hotspot",
-                  "Copies are sent automatically even when the iPhone isn't on "
-                  "Wi‑Fi. Needs two iPhone automations that detect this computer "
-                  "by Bluetooth. Build them once with the tutorial.",
-                  sized(self._button("Show the steps",
-                                     lambda _b: self._open_sheet("tether", direct=True))),
-                  icon="clippy-hotspot-symbolic")
         # Where the shortcuts reach this computer: information, not a step,
         # so a quiet line at the end rather than a card between the steps.
         self._iphone_where = self._footnote(page)
@@ -885,7 +976,7 @@ class SettingsWindow:
             b = Gtk.Button()
             b.get_style_context().add_class("qr-pick")
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-            num = Gtk.Label(label=str(i + 1))
+            num = Badge(label=str(i + 1))
             num.get_style_context().add_class("step-num")
             row.pack_start(num, False, False, 0)
             row.pack_start(Gtk.Label(label=name, xalign=0.0), True, True, 0)
@@ -945,13 +1036,45 @@ class SettingsWindow:
             box.pack_start(button, False, False, 2)
         return box
 
+    def _quiet_card(self, app, automation):
+        """The iPhone settings that work, as tested on 2026-12-20. Quiet: each
+        automatic copy otherwise shows up to three notifications (the app's
+        trigger, "automation ran", the shortcut's own result); the trigger
+        has to stay allowed. Locked: a copy arrived on a locked iPhone with
+        the shortcuts allowed to run when locked, and with only Banners
+        checked for ntfy (Lock Screen and Notification Center unchecked)."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.get_style_context().add_class("mini-card")
+        t = Gtk.Label(label="iPhone settings")
+        t.set_xalign(0.0)
+        t.get_style_context().add_class("mini-title")
+        box.pack_start(t, False, False, 0)
+        for line in (
+                f"<b>Settings › Notifications › {app}</b>: turn off <b>Sounds</b>. "
+                "Leave <b>Allow Notifications</b> on, with <b>Immediate "
+                "Delivery</b>: the notification is what starts the automation.",
+                f"<b>Shortcuts › Automation › {automation}</b>: turn off "
+                "<b>Notify When Run</b>.",
+                "<b>To work while the iPhone is locked</b>: in each Clippy "
+                "shortcut, tap <b>ⓘ</b> › <b>Privacy</b> and turn on <b>Allow "
+                f"Running When Locked</b>. {app} doesn't need <b>Lock Screen</b> "
+                "checked."):
+            box.pack_start(self._text(line), False, False, 0)
+        shot = self._guide_image("locked-privacy.png", 300)   # where that switch is
+        if shot is not None:
+            shot.set_halign(Gtk.Align.START)
+            box.pack_start(shot, False, False, 2)
+        return box
+
     def _steps(self, steps):
         """Numbered steps, each a big number, a line of text and, optionally,
         the path to tap as a row of chips (Settings › Accessibility › …)."""
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        for i, (markup, path) in enumerate(steps, 1):
+        for i, step in enumerate(steps, 1):
+            markup, path = step[0], step[1]
+            extra = step[2] if len(step) > 2 else None   # a widget in the step
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-            num = Gtk.Label(label=str(i))
+            num = Badge(label=str(i))
             num.get_style_context().add_class("step-num")
             num.set_valign(Gtk.Align.START)
             row.pack_start(num, False, False, 0)
@@ -968,6 +1091,8 @@ class SettingsWindow:
                     c.get_style_context().add_class("path-chip")
                     chips.pack_start(c, False, False, 0)
                 col.pack_start(chips, False, False, 0)
+            if extra is not None:
+                col.pack_start(extra, False, False, 0)
             row.pack_start(col, True, True, 0)
             box.pack_start(row, False, False, 0)
         return box
@@ -1006,6 +1131,7 @@ class SettingsWindow:
             return
         win = Gtk.Window(title="Add iPhone" if phone is None else "Link again")
         win.set_transient_for(self.window)
+        self._group.add_window(win)
         win.set_modal(True)
         win.set_type_hint(Gdk.WindowTypeHint.DIALOG)
         win.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
@@ -1198,6 +1324,10 @@ class SettingsWindow:
             ("Try it: copy some text on the iPhone, then tap the back of the iPhone "
              "twice. The text appears in Clippy.", None),
         ]), False, False, 0)
+        shot = self._guide_image("backtap.png", 300)   # how it looks when done
+        if shot is not None:
+            shot.set_halign(Gtk.Align.CENTER)
+            sbt.pack_start(shot, False, False, 0)
         note = self._text(
             "<b>iPad, or no Back Tap?</b> Run the two shortcuts from Control Center "
             "(swipe down, tap <b>+</b>, <b>Add a Control</b>, <b>Shortcuts</b>), from "
@@ -1218,71 +1348,146 @@ class SettingsWindow:
                                    "primary-btn"),))
         stack.add_named(sbt, "sbt")
 
-        # -- tether: the two Bluetooth automations, with pictures
+        # -- renew: the shortcuts that changed, for someone updating
+        rn = vbox()
+        rn.pack_start(self._text(
+            "On the iPhone, delete the old shortcut first (touch and hold it, "
+            "<b>Delete</b>). Then scan its code with the Camera and tap <b>Add "
+            "Shortcut</b>. Keep the names. Back Tap and the automations keep "
+            "working: they find the shortcuts by name."), False, False, 0)
+        rn.pack_start(self._qr_picker(
+            [iphone.SHORTCUTS[i] for i in iphone.SHORTCUTS_RENEWED]), False, False, 4)
+        footer(rn, right=(self._button("Done", lambda _b: self._sheet_close(),
+                                       "primary-btn"),))
+        stack.add_named(rn, "renew")
+
+        # -- tether: Bluetooth, page 1 of 2: this computer (clippy/btlink.py)
         tet = vbox()
         tet.pack_start(self._text(
-            "On the hotspot, the iPhone has no Wi‑Fi, so automatic sending stops. "
-            "Two automations tell the iPhone when this computer is near, by "
-            "Bluetooth. You need automatic sending (shortcut 5) first."), False, False, 0)
-        tet.pack_start(self._steps([
-            ("Connect this computer to the iPhone by Bluetooth, once.",
-             ["Settings", "Bluetooth"]),
-            ("In the Shortcuts app, open <b>Automation</b>, tap <b>+</b> and choose "
-             "<b>Bluetooth</b>. Choose this computer and <b>Is Connected</b>. Turn off "
-             "<b>Confirm Before Run</b>. Name it <b>Laptop connected</b>.", None),
-            ("Add the three actions of the left picture: <b>Text</b> <tt>on</tt>, "
-             "<b>Set Name</b> <tt>clippy-near-laptop.txt</tt>, and <b>Save File</b> "
-             "to <i>Shortcuts</i>. In Save File, turn off <b>Ask Where to Save</b> "
-             "and turn on <b>Overwrite If File Exists</b>.", None),
-            ("Make a second automation the same way, with <b>Is Disconnected</b> and "
-             "the text <tt>off</tt>, as in the right picture.", None),
-            ("Test it: on this computer, turn Bluetooth off and on again.", None),
-        ]), False, False, 0)
-        shots = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
-        shots.set_halign(Gtk.Align.CENTER)
-        for fname in ("tether-connected.png", "tether-disconnected.png"):
-            img = self._guide_image(fname, 250)
-            if img is not None:
-                shots.pack_start(img, False, False, 0)
-        tet.pack_start(shots, False, False, 0)
-        tscroll = Gtk.ScrolledWindow()
-        tscroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        tscroll.set_propagate_natural_height(True)
-        h = max(300, min(520, self._screen_cap() - 200))
-        tscroll.set_min_content_height(h)
-        tscroll.set_max_content_height(h)
-        inner = vbox()
-        for child in tet.get_children():
-            tet.remove(child)
-            inner.pack_start(child, False, False, 0)
-        # A scrollbar in its own column, not drawn over the text, with a gap.
-        tscroll.set_overlay_scrolling(False)
-        tscroll.get_style_context().add_class("sheet-scroll")
-        inner.set_margin_end(14)
-        tscroll.add(inner)
-        tet.pack_start(tscroll, True, True, 0)
-        footer(tet, right=(self._button("Done", lambda _b: self._sheet_close(),
-                                        "primary-btn"),))
+            "By Bluetooth, the iPhone knows when this computer is on and near. "
+            "It then sends nothing while this computer is off or asleep."),
+            False, False, 0)
+        tet.pack_start(self._bt_card(sh), False, False, 0)
+        sh["tet_back"] = self._button("Back", lambda _b: self._bt_back())
+        sh["tet_back"].set_no_show_all(True)
+        sh["tet_next"] = self._button("Next: on the iPhone",
+                                      lambda _b: self._sheet_go("tether2"),
+                                      "primary-btn")
+        footer(tet, left=(sh["tet_back"],),
+               right=(self._button("Close", lambda _b: self._sheet_close()),
+                      sh["tet_next"]))
+        sh["bt_state"] = None     # the Next button exists now: apply the state
+        self._bt_refresh(sh)
         stack.add_named(tet, "tether")
+
+        # -- tether2: page 2 of 2: the two iPhone automations, side by side.
+        # What they share is said once; each column shows only what differs.
+        tet2 = vbox()
+        holder = self._bt_holder()
+        me = GLib.markup_escape_text(
+            (holder.computer_name() if holder is not None else "") or "this computer")
+        lead = self._steps([
+            (f"In <b>Shortcuts</b>, make two automations for the device <b>{me}</b>.",
+             ["Shortcuts", "Automation", "+", "Bluetooth"]),
+        ])
+        num = lead.get_children()[0].get_children()[0]
+        num.set_no_show_all(True)     # one instruction, not a numbered list
+        num.hide()
+        tet2.pack_start(lead, False, False, 0)
+        cols = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        cols.set_homogeneous(True)
+        for name, when, text, fname in (
+                ("Laptop connected", "Is Connected", "on", "tether-connected.png"),
+                ("Laptop disconnected", "Is Disconnected", "off",
+                 "tether-disconnected.png")):
+            col = vbox()
+            col.get_style_context().add_class("mini-card")
+            title = self._text(f"<b>{name}</b>", "mini-title")
+            col.pack_start(title, False, False, 0)
+            col.pack_start(self._text(
+                f"<b>{when}</b> · text <tt>{text}</tt>"), False, False, 0)
+            img = self._guide_image(fname, 215)
+            if img is not None:
+                img.set_halign(Gtk.Align.CENTER)
+                col.pack_start(img, False, False, 0)
+            cols.pack_start(col, True, True, 0)
+        tet2.pack_start(cols, False, False, 0)
+        tet2.pack_start(self._text(
+            "In both: <b>Confirm Before Run</b> off. In <b>Save File</b>: "
+            "<b>Ask Where to Save</b> off, <b>Overwrite If File Exists</b> on."),
+            False, False, 0)
+        tet2.pack_start(self._text(
+            "<b>Test:</b> turn Bluetooth off here, then copy on the iPhone. "
+            "Nothing is sent, and no error shows."), False, False, 0)
+        footer(tet2, left=(self._button("Back", lambda _b: self._sheet_go("tether")),),
+               right=(self._button("Done", lambda _b: self._sheet_close(),
+                                   "primary-btn"),))
+        stack.add_named(tet2, "tether2")
+
+        # -- btpair: pair a new iPhone by Bluetooth (clippy/btlink.py)
+        bp = vbox()
+        from . import btlink
+        others = btlink.mirroring_apps()
+        if others:
+            app = GLib.markup_escape_text(others[0])
+            warn = self._text(
+                f"<b>{app} is installed.</b> Keep it running while you pair "
+                f"here; the pairing then works for both. Paired with {app} "
+                f"stopped, it works for Clippy only.")
+            warn.get_style_context().add_class("notice-card")
+            bp.pack_start(warn, False, False, 0)
+        # Each control sits in the step that uses it: the iPhones found in
+        # step 2, the code and its two answers in step 3.
+        sh["bp_list"] = vbox()
+        sh["bp_list"].get_style_context().add_class("mini-card")
+        codebox = vbox()
+        codebox.get_style_context().add_class("code-box")
+        sh["bp_code"] = Gtk.Label()
+        sh["bp_code"].get_style_context().add_class("code-digits")
+        codebox.pack_start(sh["bp_code"], False, False, 0)
+        answers = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        answers.set_halign(Gtk.Align.CENTER)
+        answers.pack_start(self._button("Different code",
+                                        lambda _b: self._bt_pair_answer(False)),
+                           False, False, 0)
+        answers.pack_start(self._button("Same code",
+                                        lambda _b: self._bt_pair_answer(True),
+                                        "primary-btn"), False, False, 0)
+        codebox.pack_start(answers, False, False, 0)
+        codebox.show_all()
+        codebox.set_no_show_all(True)
+        codebox.hide()
+        sh["bp_codebox"] = codebox
+        sh["bp_msg"] = self._text("")
+        sh["bp_msg"].set_no_show_all(True)
+        step3 = vbox()
+        step3.pack_start(codebox, False, False, 0)
+        step3.pack_start(sh["bp_msg"], False, False, 0)
+        bp.pack_start(self._steps([
+            ("On the iPhone, open <b>Settings</b> and tap <b>Bluetooth</b>. Keep "
+             "that screen open: the iPhone is only visible while it shows.",
+             ["Settings", "Bluetooth"]),
+            ("Click <b>Pair</b> next to the iPhone:", None, sh["bp_list"]),
+            ("Both screens show a code. If it is the same, click <b>Same code</b> "
+             "here and tap <b>Pair</b> on the iPhone.", None, step3),
+        ]), False, False, 0)
+        footer(bp, left=(self._button("Back", lambda _b: self._bt_pair_close()),))
+        stack.add_named(bp, "btpair")
 
         # -- push: computer -> iPhone through an ntfy ping (clippy/push.py)
         pg = vbox()
         pg.pack_start(self._text(
-            "On every copy here, the free <b>ntfy</b> app on the iPhone shows "
-            "<i>New clip on this computer</i>, and an iPhone automation on that "
-            "notification runs <b>Get from Clippy</b>. The clip comes over your "
-            "Wi‑Fi. Nothing is sent for passwords.\n\n"
-            "The notification goes through the free ntfy.sh service, which allows "
-            "<b>250 notifications a day</b> for your internet address: about 250 "
-            "copies a day. Copies less than a minute apart share one "
-            "notification. If the limit is reached, Clippy pauses for an hour; "
-            "pull down in the ntfy app to see new clips meanwhile."), False, False, 0)
-        sh["push_builtin"] = Gtk.RadioButton.new_with_label(
-            None, "This computer is the ntfy server (nothing else to install)")
+            "Each copy here pings the free <b>ntfy</b> app on the iPhone, which "
+            "then fetches the clip over Wi‑Fi."), False, False, 0)
+        sh["push_builtin"] = Gtk.RadioButton.new_with_label(None, "This computer")
         sh["push_server"] = Gtk.RadioButton.new_with_label_from_widget(
-            sh["push_builtin"], "Use an ntfy server of my own")
-        pg.pack_start(sh["push_builtin"], False, False, 0)
-        pg.pack_start(sh["push_server"], False, False, 0)
+            sh["push_builtin"], "My own")
+        # First: the steps below depend on this choice.
+        which = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        which.pack_start(self._text("ntfy server:", "settings-label"), False, False, 0)
+        which.pack_start(sh["push_builtin"], False, False, 0)
+        which.pack_start(sh["push_server"], False, False, 0)
+        pg.pack_start(which, False, False, 0)
 
         # built-in: what to type in the ntfy app
         bi = Gtk.Grid(column_spacing=10, row_spacing=8)
@@ -1297,7 +1502,6 @@ class SettingsWindow:
             bi.attach(entry, 1, i, 1, 1)
             bi.attach(self._button("Copy", lambda _b, e=entry: Gtk.Clipboard.get(
                 Gdk.SELECTION_CLIPBOARD).set_text(e.get_text(), -1)), 2, i, 1, 1)
-        pg.pack_start(bi, False, False, 0)
 
         # own server: topic URL + token
         grid = Gtk.Grid(column_spacing=10, row_spacing=8)
@@ -1313,7 +1517,6 @@ class SettingsWindow:
         sh["push_token"].set_placeholder_text("If your server needs one")
         grid.attach(sh["push_url"], 1, 0, 1, 1)
         grid.attach(sh["push_token"], 1, 1, 1, 1)
-        pg.pack_start(grid, False, False, 0)
 
         def mode_changed(_w=None):
             builtin = sh["push_builtin"].get_active()
@@ -1328,29 +1531,24 @@ class SettingsWindow:
                 "<b>Notification</b>. App: <b>ntfy</b>, Title contains <tt>Clippy</tt>. "
                 "Choose <b>Run Immediately</b>. Action: <b>Run Shortcut</b> › "
                 "<b>Get from Clippy</b>. Name it <b>Automatic receive from Clippy</b>.")
+        name6, url6 = iphone.SHORTCUTS[5]
+        cell6 = self._qr_cell(name6, url6, 6, scale=3)
+        cell6.set_halign(Gtk.Align.START)
         sh["push_steps_bi"] = self._steps([
-            ("Install <b>ntfy</b> from the App Store and allow its notifications.", None),
-            ("In ntfy, tap <b>+</b>, type the <b>Topic</b> above, turn on <b>Use "
-             "another server</b> and type the <b>Server</b> above. No login.", None),
-            ("Scan this code with the Camera and tap <b>Add Shortcut</b>: it runs "
-             "<b>Get from Clippy</b> when the ntfy notification arrives. In "
-             "Shortcuts › Automation, check that <b>Confirm Before Run</b> is off.",
-             None),
-            ("Click <b>Save and test</b>. It works while the iPhone is on the same "
-             "network as this computer; elsewhere nothing shows.", None),
+            ("Install <b>ntfy</b> from the App Store and tap <b>Allow</b> when it "
+             "asks to send notifications.", None),
+            ("In ntfy, tap <b>+</b>, turn on <b>Use another server</b>, and type:",
+             None, bi),
+            ("Scan with the Camera and tap <b>Add Shortcut</b>.", None, cell6),
+            ("Click <b>Save and test</b>.", None),
         ])
         sh["push_steps_sv"] = self._steps([
-            ("Install <b>ntfy</b> from the App Store and allow its notifications.", None),
-            ("In ntfy, subscribe to the same topic on your server, and add your "
-             "user in ntfy's <b>Settings</b> if it needs one.", None),
+            ("Install <b>ntfy</b> from the App Store and tap <b>Allow</b> when it "
+             "asks to send notifications.", None),
+            ("In ntfy, subscribe to your topic. Type the same here:", None, grid),
             (auto, ["Shortcuts", "Automation", "+"]),
             ("Click <b>Save and test</b>.", None),
         ])
-        name6, url6 = iphone.SHORTCUTS[5]
-        cell6 = self._qr_cell(name6, url6, 6, scale=3)
-        cell6.set_halign(Gtk.Align.CENTER)
-        sh["push_steps_bi"].pack_start(cell6, False, False, 0)
-        sh["push_steps_bi"].reorder_child(cell6, 3)   # right under step 3
         for w in (sh["push_bi_box"], sh["push_sv_box"],
                   sh["push_steps_bi"], sh["push_steps_sv"]):
             w.show_all()          # children shown once, then the box
@@ -1359,6 +1557,12 @@ class SettingsWindow:
         pg.pack_start(sh["push_steps_sv"], False, False, 0)
         sh["push_msg"] = self._text("")
         pg.pack_start(sh["push_msg"], False, False, 0)
+        pg.pack_start(self._quiet_card("ntfy", "Automatic receive from Clippy"),
+                      False, False, 0)
+        # The fine print: last, and quiet.
+        pg.pack_start(self._text(
+            "Works on this computer's network. Nothing is sent for passwords. "
+            "About 250 notifications a day.", "settings-desc"), False, False, 0)
         sh["push_off"] = self._button("Turn off", lambda _b: self._push_save(False))
         footer(pg, left=(sh["push_off"],),
                right=(self._button("Save and test", lambda _b: self._push_save(True)),
@@ -1380,6 +1584,8 @@ class SettingsWindow:
             "Then copy some text on the iPhone: it should appear in Clippy within a "
             "few seconds. If the automation's trigger shows no app after "
             "<i>from</i>, tap it and choose Clip."), False, False, 0)
+        s3b.pack_start(self._quiet_card("Clip", "Automatic send with the Clip app"),
+                       False, False, 0)
         footer(s3b, left=(self._button("Back", lambda _b: self._sheet_go("s3a")),),
                right=(self._button("Done", lambda _b: self._sheet_close(),
                                    "primary-btn"),))
@@ -1407,22 +1613,303 @@ class SettingsWindow:
                   "s3a": "Every iPhone copy arrives here",
                   "s3b": "Every iPhone copy arrives here",
                   "sbt": "Set up Back Tap",
+                  "renew": "Install the changed shortcuts again",
                   "push": "Every copy here arrives on the iPhone",
-                  "tether": "When this computer uses the iPhone's hotspot"}
+                  "tether": "Skip sending when this computer is off",
+                  "tether2": "Skip sending when this computer is off",
+                  "btpair": "Pair the iPhone by Bluetooth"}
         title = titles[step]
         if sh["existing"] and step == "s2":
             title = f"Link {sh['name']} again"
         sh["title"].set_text(title)
-        if sh["direct"]:
+        if step in ("tether", "tether2", "btpair"):
+            # Two pages of its own: this computer, then the iPhone.
+            sh["dots"].set_text("○ ●" if step == "tether2" else "● ○")
+        elif sh["direct"]:
             sh["dots"].set_text("")
         else:
             sh["dots"].set_text(" ".join("●" if i == n else "○" for i in (1, 2, 3)))
+        sh["tet_back"].set_visible(bool(sh.get("bt_back")))
         sh["back3a"].set_visible(not sh["direct"])
         sh["backbt"].set_visible(not sh["direct"])
         if not sh["direct"]:
             sh["sbt_opt"].set_no_show_all(False)
             sh["sbt_opt"].show_all()
         self._sheet_state()
+
+    # -- Bluetooth link to the iPhone (clippy/btlink.py) ---------------------
+    def _bt_holder(self):
+        bridge = getattr(self._controller, "bridge", None)
+        return getattr(bridge, "bluetooth", None)
+
+    def _bt_summary(self):
+        """(available, on, one line) for the row and the optional block."""
+        holder = self._bt_holder()
+        if holder is None:
+            return False, False, "Not available on this computer."
+        st = holder.status()
+        name = st["name"] or "the iPhone"
+        if st["state"] in ("unavailable", "no_adapter"):
+            return False, False, "This computer has no Bluetooth."
+        if st["state"] == "connected":
+            return True, True, f"On. Connected to {name} by Bluetooth."
+        if st["state"] == "searching":
+            return True, True, f"On. Looking for {name}…"
+        if st["state"] == "off" and st["enabled"]:
+            return True, True, "On, but Bluetooth is switched off on this computer."
+        return True, False, ("No error on the iPhone while this computer is off or "
+                             "asleep. Uses Bluetooth and two iPhone automations.")
+
+    def _bt_row_refresh(self):
+        """The row on the main page, and the block in the sending setup."""
+        if not hasattr(self, "_bt_row_desc"):
+            return
+        available, on, line = self._bt_summary()
+        self._bt_row_desc.set_text(line)
+        self._bt_row_btn.set_sensitive(available)
+        sh = self._sheet
+        if sh is not None and "s3b_bt" in sh:
+            # No Bluetooth here: the offer would lead nowhere, so it isn't made.
+            sh["s3b_bt"].set_visible(available)
+            sh["s3b_bt_btn"].set_label("Bluetooth is on · Open…" if on
+                                       else "Set up Bluetooth…")
+
+    def _bt_from_sending(self):
+        if self._sheet is not None:
+            self._sheet["bt_back"] = True
+            self._sheet_go("tether")
+
+    def _bt_back(self):
+        if self._sheet is not None:
+            self._sheet["bt_back"] = False
+            self._sheet_go("s3b")
+            self._bt_row_refresh()
+
+    def _bt_card(self, sh):
+        """One status line and one control: what is missing is the button."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.get_style_context().add_class("mini-card")
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        pill = Gtk.Box()
+        pill.get_style_context().add_class("status-pill")
+        sh["bt_status"] = Gtk.Label()
+        pill.pack_start(sh["bt_status"], False, False, 0)
+        sh["bt_pill"] = pill
+        head.pack_start(pill, False, False, 0)
+        sh["bt_switch"] = Gtk.Switch()
+        sh["bt_switch"].set_valign(Gtk.Align.CENTER)
+        sh["bt_switch"].connect("notify::active", self._on_bt_switch)
+        sh["bt_switch_label"] = Gtk.Label(label="Keep connected")
+        sh["bt_switch_label"].get_style_context().add_class("settings-label")
+        sh["bt_action"] = self._button("", self._on_bt_action, "primary-btn")
+        for w in (sh["bt_switch"], sh["bt_switch_label"], sh["bt_action"]):
+            head.pack_end(w, False, False, 0)
+        box.pack_start(head, False, False, 0)
+        sh["bt_desc"] = self._text("")
+        box.pack_start(sh["bt_desc"], False, False, 0)
+        tail = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        sh["bt_forget"] = self._button("Forget this iPhone…", self._on_bt_forget)
+        sh["bt_keep"] = self._button("Cancel", self._on_bt_forget_cancel)
+        tail.pack_start(sh["bt_forget"], False, False, 0)
+        tail.pack_start(sh["bt_keep"], False, False, 0)
+        box.pack_start(tail, False, False, 0)
+        for w in (sh["bt_switch"], sh["bt_switch_label"], sh["bt_action"],
+                  sh["bt_forget"], sh["bt_keep"], sh["bt_desc"]):
+            w.set_no_show_all(True)
+        sh.update(bt_state=None, bt_confirm=False, bt_note="", bt_pairing=None,
+                  bt_setting=False)
+
+        def tick():
+            if self._sheet is not sh:
+                return False
+            self._bt_refresh()
+            return True
+        GLib.timeout_add(1000, tick)
+        self._bt_refresh(sh)
+        return box
+
+    def _bt_refresh(self, sh=None):
+        sh = sh or self._sheet
+        holder = self._bt_holder()
+        if sh is None or "bt_pill" not in sh:
+            return
+        st = holder.status() if holder is not None else {"state": "unavailable",
+                                                         "name": "", "enabled": False}
+        state, name = st["state"], st["name"] or "the iPhone"
+        key = (state, name, sh["bt_confirm"], sh["bt_note"])
+        if key == sh["bt_state"]:
+            return
+        sh["bt_state"] = key
+        pill, text, desc, action = {
+            "unavailable": ("problem", "No Bluetooth on this computer", "", ""),
+            "no_adapter": ("problem", "No Bluetooth on this computer", "", ""),
+            "off": ("problem", "Bluetooth is off", "", "Turn on"),
+            "unpaired": ("pending", "No iPhone paired yet", "", "Pair iPhone…"),
+            "paired": ("idle", f"{name} is paired",
+                       "Turn on <b>Keep connected</b>.", ""),
+            "searching": ("pending", f"Looking for {name}…",
+                          "The iPhone is away, or its Bluetooth is off.", ""),
+            "connected": ("linked", f"Connected to {name} ✓", "", ""),
+        }[state]
+        ctx = sh["bt_pill"].get_style_context()
+        for c in ("pending", "linked", "problem", "idle"):
+            (ctx.add_class if c == pill else ctx.remove_class)(c)
+        sh["bt_status"].set_text(text)
+        has_phone = state in ("paired", "searching", "connected")
+        if has_phone and st.get("classic_only"):
+            desc = (desc + "\n" if desc else "") + (
+                "This pairing works for Clippy. For an app that mirrors iPhone "
+                "notifications, such as Tether: forget the iPhone, then pair "
+                "it again while that app is running.")
+        if sh["bt_confirm"] and has_phone:
+            desc = (f"Forget {GLib.markup_escape_text(name)}? Every app on this "
+                    "computer loses the pairing. On the iPhone, also tap ⓘ next to "
+                    "this computer in Settings › Bluetooth, then <b>Forget This "
+                    "Device</b>.")
+        elif sh["bt_note"]:
+            desc = GLib.markup_escape_text(sh["bt_note"])
+        sh["bt_desc"].set_markup(desc)
+        sh["bt_desc"].set_visible(bool(desc))
+        sh["bt_action"].set_label(action)
+        sh["bt_action"].set_visible(bool(action))
+        for w in (sh["bt_switch"], sh["bt_switch_label"]):
+            w.set_visible(has_phone and not sh["bt_confirm"])
+        sh["bt_setting"] = True
+        sh["bt_switch"].set_active(bool(st["enabled"]))
+        sh["bt_setting"] = False
+        # The iPhone part only makes sense once the connection is kept.
+        if "tet_next" in sh:      # the card is built before its page's footer
+            sh["tet_next"].set_sensitive(bool(st["enabled"]) and has_phone)
+        sh["bt_forget"].set_visible(has_phone)
+        sh["bt_forget"].set_label("Forget" if sh["bt_confirm"] else "Forget this iPhone…")
+        sh["bt_keep"].set_visible(has_phone and sh["bt_confirm"])
+
+    def _on_bt_switch(self, switch, _param):
+        sh, holder = self._sheet, self._bt_holder()
+        if sh is None or holder is None or sh["bt_setting"]:
+            return
+        st = holder.status()
+        holder.configure(enabled=switch.get_active(), address=st["address"],
+                         name=st["name"])
+        sh["bt_note"] = ""
+        self._bt_refresh()
+
+    def _on_bt_action(self, _button):
+        sh, holder = self._sheet, self._bt_holder()
+        if sh is None or holder is None:
+            return
+        state = holder.status()["state"]
+        if state == "off":
+            why = holder.power_on()
+            sh["bt_note"] = (f"Couldn't turn Bluetooth on ({why}). Turn it on in "
+                             "the system settings.") if why else ""
+            self._bt_refresh()
+        elif state == "unpaired":
+            self._bt_pair_open()
+
+    def _on_bt_forget(self, _button):
+        sh, holder = self._sheet, self._bt_holder()
+        if sh is None or holder is None:
+            return
+        if not sh["bt_confirm"]:
+            sh["bt_confirm"] = True
+        else:
+            sh["bt_confirm"] = False
+            why = holder.forget()
+            sh["bt_note"] = f"Couldn't forget the iPhone: {why}" if why else ""
+        self._bt_refresh()
+
+    def _on_bt_forget_cancel(self, _button):
+        if self._sheet is not None:
+            self._sheet["bt_confirm"] = False
+            self._bt_refresh()
+
+    def _bt_pair_open(self):
+        from . import btlink
+        sh, holder = self._sheet, self._bt_holder()
+        if sh is None or holder is None:
+            return
+        pairing = btlink.Pairing(self._bt_pair_changed, holder.bluez)
+        sh["bt_pairing"] = pairing
+        sh["bp_seen"] = None
+        sh["bp_note"] = ""
+        self._sheet_go("btpair")
+        why = pairing.start()
+        if why:
+            sh["bp_note"] = f"Can't search for the iPhone: {why}"
+
+        def tick():
+            if self._sheet is not sh or sh["bt_pairing"] is not pairing:
+                return False
+            self._bt_pair_list()
+            return True
+        GLib.timeout_add(1000, tick)
+        self._bt_pair_changed()
+
+    def _bt_pair_list(self):
+        sh = self._sheet
+        pairing = sh["bt_pairing"]
+        found = pairing.found() if pairing.state in ("searching", "failed") else []
+        seen = (pairing.state, tuple(p["path"] for p in found))
+        if seen == sh["bp_seen"]:
+            return
+        sh["bp_seen"] = seen
+        box = sh["bp_list"]
+        for child in box.get_children():
+            box.remove(child)
+        if pairing.state in ("pairing", "confirm", "done"):
+            box.pack_start(self._text(
+                f"Pairing with {GLib.markup_escape_text(pairing.phone['name'])}…"),
+                False, False, 0)
+        elif sh.get("bp_note"):
+            box.pack_start(self._text(GLib.markup_escape_text(sh["bp_note"])),
+                           False, False, 0)
+        elif not found:
+            box.pack_start(self._text("Searching for the iPhone…"), False, False, 0)
+        for p in found:
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            name = Gtk.Label(label=p["name"], xalign=0.0)
+            name.get_style_context().add_class("settings-label")
+            row.pack_start(name, True, True, 0)
+            row.pack_end(self._button("Pair", lambda _b, ph=p: pairing.pair(ph),
+                                      "primary-btn"), False, False, 0)
+            box.pack_start(row, False, False, 0)
+        box.show_all()
+
+    def _bt_pair_changed(self):
+        sh = self._sheet
+        if sh is None or sh.get("bt_pairing") is None:
+            return
+        pairing = sh["bt_pairing"]
+        sh["bp_codebox"].set_visible(pairing.state == "confirm")
+        sh["bp_code"].set_text(" ".join((pairing.code[:3], pairing.code[3:])).strip())
+        msg = {"pairing": "Waiting for the iPhone… Tap Pair on it when it asks.",
+               "failed": pairing.message}.get(pairing.state, "")
+        sh["bp_msg"].set_text(msg)
+        sh["bp_msg"].set_visible(bool(msg))
+        self._bt_pair_list()
+        if pairing.state == "done":
+            holder = self._bt_holder()
+            if holder is not None:
+                holder.configure(enabled=True, address=pairing.phone["address"],
+                                 name=pairing.phone["name"])
+            self._bt_pair_close()
+
+    def _bt_pair_answer(self, same):
+        sh = self._sheet
+        if sh is not None and sh.get("bt_pairing") is not None:
+            sh["bt_pairing"].answer(same)
+
+    def _bt_pair_close(self):
+        sh = self._sheet
+        if sh is None:
+            return
+        pairing, sh["bt_pairing"] = sh.get("bt_pairing"), None
+        if pairing is not None:
+            pairing.close()
+        sh["bt_note"] = ""
+        self._sheet_go("tether")
+        self._bt_refresh()
 
     def _pusher(self):
         bridge = getattr(self._controller, "bridge", None)
@@ -1557,6 +2044,8 @@ class SettingsWindow:
     def _sheet_close(self):
         sh, self._sheet = self._sheet, None
         if sh is not None:
+            if sh.get("bt_pairing") is not None:
+                sh["bt_pairing"].close()
             sh["win"].destroy()
         self._refresh_iphones()
 
@@ -1564,6 +2053,7 @@ class SettingsWindow:
         bridge = getattr(self._controller, "bridge", None)
         if bridge is None or not hasattr(self, "_iphone_box"):
             return
+        self._bt_row_refresh()
         st = bridge.status()
         for child in self._iphone_box.get_children():
             self._iphone_box.remove(child)
@@ -2063,9 +2553,8 @@ class SettingsWindow:
         self._stats_switch.set_active(bool(prefs["usage_stats"]))
         self._stats_switch.connect("state-set", self._on_usage_stats)
         self._row(priv, "Share anonymous usage stats",
-                  "Once a day: app version, desktop and which features are on. "
-                  "Never clipboard content or names. "
-                  "Run clippy stats show to see exactly what is sent.",
+                  "Anonymous. It only shows me which features people use, so I "
+                  "can improve Clippy. Never what you copy.",
                   self._stats_switch)
 
         foot = Gtk.Label(label="Made by David Boulay · Open source under the MIT License")

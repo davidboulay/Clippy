@@ -86,6 +86,56 @@ def _take_updated_marker() -> bool:
     return 0 <= age < _UPDATED_MARKER_MAX_AGE
 
 
+# A start within this long of the desktop session's own start is the login
+# autostart: Clippy stays quiet then. Any later start (a launch by hand, a
+# restart, an update) opens the panel once, as a sign that Clippy is running.
+_LOGIN_WINDOW = 120   # seconds
+
+
+def _session_age() -> Optional[float]:
+    """Seconds since the graphical session started (systemd), or None."""
+    import time
+    try:
+        out = subprocess.run(
+            ["systemctl", "--user", "show", "graphical-session.target",
+             "-p", "ActiveState", "-p", "ActiveEnterTimestampMonotonic"],
+            capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    info = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+    try:
+        started = int(info["ActiveEnterTimestampMonotonic"]) / 1e6
+    except (KeyError, ValueError):
+        return None
+    if info.get("ActiveState") != "active" or started <= 0:
+        return None
+    return time.clock_gettime(time.CLOCK_MONOTONIC) - started
+
+
+def _started_at_login(age: Optional[float], first_in_session: bool) -> bool:
+    """Is this start the login autostart? ``age`` is _session_age(); without
+    it, the first start since the login (see _first_start_in_session) counts."""
+    if age is not None:
+        return age < _LOGIN_WINDOW
+    return first_in_session
+
+
+def _first_start_in_session() -> bool:
+    """True once per login: a marker in the runtime directory, which the
+    system empties at logout. Used where the session's age can't be read."""
+    base = os.environ.get("XDG_RUNTIME_DIR")
+    if not base:
+        return False
+    marker = os.path.join(base, "clippy-started")
+    if os.path.exists(marker):
+        return False
+    try:
+        open(marker, "w").close()
+    except OSError:
+        pass
+    return True
+
+
 _WATCHER_CHECK_SECONDS = 10
 _WATCHER_MIN_RESPAWN = 5     # don't relaunch faster than this after a death
 
@@ -479,6 +529,27 @@ def _make_bridge(engine):
         bridge.push = push.Pusher(bridge)
     except Exception as exc:
         print(f"clippy: iPhone push unavailable ({exc})", file=sys.stderr)
+    # Decided at every start, not only when Settings opens: a new install
+    # (no iPhone linked yet) must never get the "shortcuts changed" notice,
+    # however the first iPhone is linked later.
+    try:
+        from . import settings as _settings
+        _show, _store = iphone.shortcuts_notice(
+            _settings.get("shortcuts_rev_seen"), bridge.has_phones())
+        if _store is not None:
+            _settings.set_value("shortcuts_rev_seen", _store)
+    except Exception:
+        pass
+    bridge.bluetooth = None
+    if sys.platform.startswith("linux"):
+        # Keeps a Bluetooth link to the paired iPhone while its setting is on
+        # (clippy/btlink.py). Linux only, by decision: the Mac app stays simple.
+        try:
+            from . import btlink
+            bridge.bluetooth = btlink.Holder()
+            bridge.bluetooth.start()
+        except Exception as exc:
+            print(f"clippy: iPhone Bluetooth link unavailable ({exc})", file=sys.stderr)
     try:
         bridge.ensure_running()
     except OSError as exc:
@@ -505,6 +576,15 @@ def _iphone_query(bridge, cmd, arg):
         return json.dumps(rec)
     if cmd == "iphone-list":
         return json.dumps(bridge.status())
+    if cmd.startswith("iphone-bluetooth"):
+        holder = getattr(bridge, "bluetooth", None)
+        if holder is None:
+            return "err the Bluetooth link is not available on this computer"
+        if cmd == "iphone-bluetooth-set":
+            st = holder.status()
+            holder.configure(enabled=arg.strip() == "on", address=st["address"],
+                             name=st["name"])
+        return json.dumps(holder.status())
     if cmd.startswith("iphone-push") or cmd == "iphone-announce":
         return _push_query(bridge.push, cmd, arg)
     if cmd == "iphone-link":
@@ -752,9 +832,12 @@ def run_daemon() -> int:
         storage_apply_retention_safe()
     threading.Thread(target=_startup_work, daemon=True).start()
 
-    # Back from an in-app update: open the panel once, so the user sees that
-    # Clippy is running again (and on the new version).
-    if _take_updated_marker():
+    # A start opens the panel once, as a visible sign that Clippy is running:
+    # a launch by hand, a restart, an update. Not the autostart at login
+    # (decided 2026-12-20; before, only an in-app update opened it).
+    updated = _take_updated_marker()
+    first = _first_start_in_session()
+    if updated or not _started_at_login(_session_age(), first):
         GLib.timeout_add_seconds(2, lambda: (controller.open_panel(), False)[1])
 
     # Periodic retention sweep.

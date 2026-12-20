@@ -70,6 +70,13 @@ daemon._mark_updated()
 old = time.time() - daemon._UPDATED_MARKER_MAX_AGE - 5
 os.utime(daemon._UPDATED_MARKER, (old, old))
 ok(daemon._take_updated_marker() is False, "a stale marker (failed restart) is ignored")
+
+print("3. quiet at login, the panel on any later start")
+ok(daemon._started_at_login(8.0, True) is True, "seconds after login: quiet")
+ok(daemon._started_at_login(3600.0, True) is False, "launched by hand later: panel")
+ok(daemon._started_at_login(3600.0, False) is False, "a restart: panel")
+ok(daemon._started_at_login(None, True) is True, "no session clock, first start: quiet")
+ok(daemon._started_at_login(None, False) is False, "no session clock, restart: panel")
 ok(not daemon._UPDATED_MARKER.exists(), "and removed")
 
 print("FAILED" if failures else "all passed")

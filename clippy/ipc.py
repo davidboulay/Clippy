@@ -27,7 +27,8 @@ QUERY_COMMANDS = {"peers", "sync-status", "pair", "_broadcast", "_current",
                   "_lost", "_forget", "_focus",
                   "iphone-add", "iphone-list", "iphone-link", "iphone-remove",
                   "iphone-announce", "iphone-push-status", "iphone-push-set",
-                  "iphone-push-test"}
+                  "iphone-push-test", "iphone-bluetooth-status",
+                  "iphone-bluetooth-set"}
 
 _MAX_REPLY = 1 << 16
 

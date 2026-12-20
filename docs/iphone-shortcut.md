@@ -11,9 +11,9 @@ these links on the iPhone, in this order:
 
 1. [Clippy Sign](https://www.icloud.com/shortcuts/1af75bc68f714776a6ea4179c26bdef0)
 2. [Clippy Link](https://www.icloud.com/shortcuts/3f1679f92c804594b1b0b771822c2f5a)
-3. [Send to Clippy](https://www.icloud.com/shortcuts/a03aa44c43fb4393b7a167d69aa42861)
-4. [Get from Clippy](https://www.icloud.com/shortcuts/2e5b79548ea84fbfac0d9c4943f5b3e8)
-5. [Automatic send with the Clip app](https://www.icloud.com/shortcuts/3e02756907c547208967fb9997734920)
+3. [Send to Clippy](https://www.icloud.com/shortcuts/7a878040d94a4beb9ee0f0097eb2ceb3)
+4. [Get from Clippy](https://www.icloud.com/shortcuts/fd1d8b5213fb423c878a23ab7b0e408d)
+5. [Automatic send with the Clip app](https://www.icloud.com/shortcuts/de5033307a28489f920e59d4be116851)
    (its trigger is Clip from TestFlight; with Clip from AltStore, pick Clip
    again in the trigger)
 
@@ -196,10 +196,12 @@ Shortcuts → Automation → **+** → *Notification* → App = Clip, Title cont
 It sends on every Wi-Fi: home, office, a friend's. On mobile data it does
 nothing, quietly, unless the computer is near (below). Limits:
 
-- On a Wi-Fi without the computer (a café), each copy shows a "couldn't
-  connect" error. Shortcuts has no "ignore errors" for *Get Contents of URL*,
-  so the condition is the only way to skip quietly. To avoid it, use *is any
-  of* with a list of your networks instead of *has any value*.
+- On a Wi-Fi without the computer (a café), or at home with the computer off,
+  each copy shows a "couldn't connect" error. Shortcuts has no "ignore
+  errors" for *Get Contents of URL*, so a condition is the only way to skip
+  quietly. The Bluetooth automations below give that condition; or use *is
+  any of* with a list of your networks instead of *has any value* (this one
+  doesn't help when the computer is off).
 - Some office and hotel networks keep devices from seeing each other; nothing
   gets through there.
 
@@ -223,26 +225,52 @@ turn **Confirm Before Run** off (the old "Run Immediately").
 3. In the Clip shortcut, the check becomes:
 
    ```
+   Get File from Folder: clippy-near-laptop.txt  (folder untouched; Error If Not Found: off)
+   Get Text from Input: File
    Get Network Details (Wi-Fi → Network Name)
-   If Network Name has any value
-       Run Shortcut: Send to Clippy
-   Otherwise
-       Get File from Folder: clippy-near-laptop.txt  (folder untouched; Error If Not Found: off)
-       Get Text from Input: File
-       If Text is "on"
+   If Network Details has any value
+       If Text is not "off"
            Run Shortcut: Send to Clippy
        End If
    End If
+   If All are true: Text is "on", Network Details does not have any value
+       Run Shortcut: Send to Clippy
+   End If
    ```
 
-   A new *Get File from Folder* has *Error If Not Found* **on**: turn it off,
-   or every copy on mobile data fails for people without this tutorial.
+   The second **If** has two conditions: tap **+** in the block to add one.
+   A deleted *Otherwise* can't be added back, so two blocks side by side are
+   easier to build and to repair than one block with an *Otherwise*.
 
-The computer must be paired with the iPhone by Bluetooth once (it shows in
-iPhone Settings → Bluetooth → My Devices). One case still shows errors: the
-computer is near and connected by Bluetooth, but on its own Wi-Fi while the
-phone is on mobile data. Rare. Back Tap works everywhere, without any
-condition.
+   A new *Get File from Folder* has *Error If Not Found* **on**: turn it off,
+   or every copy fails for people without this tutorial. With no file, *Text*
+   is empty and *is not "off"* is true (checked on iOS, 2026-12-20).
+
+The two checks differ on purpose. On a Wi-Fi, the shortcut sends unless the
+file says `off`: without this tutorial there is no file, and it sends as
+before. With the two automations, `off` means the computer is off, asleep or
+away, and the shortcut stays quiet instead of showing "couldn't connect" on
+every copy. On mobile data it sends only when the file says `on`.
+
+The file follows the Bluetooth connection, not the computer itself: with
+Bluetooth turned off on the computer, automatic sending stops, also on Wi-Fi.
+
+**The connection has to exist.** Pairing alone doesn't make one: measured on
+Linux (2026-12-20), with nothing asking for the phone there is no classic
+Bluetooth link, only a Low Energy one that drops and returns every 10-20 s.
+
+- **Linux:** *Settings → iOS sync → Skip sending when this computer is
+  off → Set up…*. The card *On this computer* pairs the iPhone
+  (if it isn't paired yet) and has the switch **Keep connected**: Clippy then
+  opens a small channel to the iPhone and opens it again whenever the iPhone
+  comes back (`clippy/btlink.py`; `clippy iphone bluetooth status|on|off`).
+  Nothing is read from the iPhone and no sound is routed to the computer.
+- **Mac:** not built, by decision: the Mac app stays simple. The automations
+  work there when something else keeps the Bluetooth connection.
+
+One case still shows errors: the computer is near and connected by Bluetooth,
+but on its own Wi-Fi while the phone is on mobile data. Rare. Back Tap works
+everywhere, without any condition.
 
 "Get from Clippy" doesn't make a loop: Clippy answers *Already on <computer>*
 for what it just gave the phone, and Send to Clippy stays silent on that
@@ -255,10 +283,10 @@ Only that sentence goes through ntfy; the clip still comes over the LAN.
 Clippy sends nothing for a clip a password manager marked as sensitive, nothing
 for a clip that came from the iPhone or that the iPhone just fetched, and nothing
 for a clip from an app excluded with *Save, but don't sync*. Pings are at least
-a minute apart: one ping announces every copy made since the last one.
+10 seconds apart: one ping announces every copy made since the last one.
 The free ntfy.sh service allows **250 notifications a day** per internet
 address, shared by every device at home: about **250 copies a day** reach the
-iPhone this way. Copies less than a minute apart share one notification, so
+iPhone this way. Copies less than 10 seconds apart share one notification, so
 a quick series counts once. When ntfy.sh refuses (*Too many notifications
 today*), Clippy stops sending for an hour; the clips still wait for the app,
 so pulling down in the ntfy app shows them. A **Send test** that gets through

@@ -108,6 +108,7 @@ check(len(posted) == 1, f"4 quick copies -> 1 ping ({len(posted)})")
 url, body, headers = posted[-1]
 check(url == "https://ntfy.example/clippy", "posted to the topic")
 check(headers.get("Title") == push.TITLE, "title is what the automation matches")
+check("Priority" not in headers, "default priority: a low one stops the automation")
 check(headers.get("Authorization") == "Bearer tk_secret", "bearer token sent")
 check(body == "New clip on XPS", f"body names the computer ({body!r})")
 
@@ -118,6 +119,30 @@ P.announce(e3)
 B._note_given(storage.get(e3).hash)
 wait_posts(1, timeout=0.5)
 check(not posted, "clip fetched before the ping fired: dropped")
+
+# --- 3b. a restart doesn't announce the clip that was already there --------------------
+e4 = storage.add_text("on the clipboard when Clippy restarts", "text/plain")
+check(P.announce(e4), "a new copy is scheduled")
+wait_posts(1)
+posted.clear()
+P2 = push.Pusher(B, path=os.path.join(state, "iphone-push.json"), post=fake_post)
+mode = stat.S_IMODE(os.stat(P2._last_path).st_mode)
+check(mode == 0o600, f"the last-clip file is 0600 ({oct(mode)})")
+check(not P2.announce(e4), "after a restart, the watcher's report of that clip: no ping")
+e5 = storage.add_text("copied while Clippy was off", "text/plain")
+P3 = push.Pusher(B, path=os.path.join(state, "iphone-push.json"), post=fake_post)
+P3._boot_hash = storage.get(e4).hash     # what the previous run saw last
+check(P3.announce(e5), "a clip copied while Clippy was off is announced")
+wait_posts(1)
+check(len(posted) == 1, f"and the ping goes out ({len(posted)})")
+posted.clear()
+P4 = push.Pusher(B, path=os.path.join(state, "iphone-push.json"), post=fake_post)
+P4._boot -= push.BOOT_WINDOW + 1         # well after the start
+check(P4.announce(e5), "the same clip copied again later is announced")
+wait_posts(1)
+posted.clear()
+for extra in (P2, P3, P4):
+    extra.stop()
 
 # --- 4. real HTTP --------------------------------------------------------------------
 seen = []

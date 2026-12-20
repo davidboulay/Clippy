@@ -53,6 +53,15 @@ from urllib.parse import parse_qs, urlparse
 from . import config, storage
 
 PUSH_PATH = config.DATA_DIR / "iphone-push.json"
+# When Clippy starts, the clipboard watcher reports the clip that is already
+# on the clipboard, and that report reaches announce() like any copy. The
+# check that stops a ping for a clip the iPhone already has lives in memory,
+# so after a restart the iPhone was pinged for it again, fetched it and sent
+# it back (seen 2026-12-20: once per restart). The hash of the last clip
+# announce() was asked about is kept in a file beside the settings; the same
+# clip asked about again within BOOT_WINDOW of a start is not a new copy.
+# A clip copied while Clippy was off has another hash and is announced.
+BOOT_WINDOW = 15.0
 TITLE = "Clippy"          # what the iPhone automation matches ("Title contains")
 DEBOUNCE = 1.0            # seconds of quiet before the ping goes out
 # ntfy.sh's free tier allows 250 requests a day per public IP address
@@ -62,13 +71,20 @@ DEBOUNCE = 1.0            # seconds of quiet before the ping goes out
 # announced by the next one: the app fetches every waiting message), and after
 # ntfy.sh says the quota is used up, Clippy stops trying for QUOTA_PAUSE.
 # Refused requests may count against the quota too.
-# iOS blocks an automation for a while after a failed run ("Please wait
-# before trying again"); triggering it several times a minute makes that
-# likelier. A minute between pings keeps it rare.
-MIN_GAP = 60.0
+# The gap was a minute (1.11.3), for fear that frequent triggers made iOS
+# block the automation ("Please wait before trying again"). Measured on
+# 2026-12-20: 24 test pings at 20, 10 and 5 s apart, all 24 acted on within
+# 3 s, no block. (Every run succeeded; a block after failed runs was not
+# provoked.) The quota is what is left to protect: 10 s.
+MIN_GAP = 10.0
 QUOTA_PAUSE = 3600.0
 _QUOTA = "Too many notifications today."
 TIMEOUT = 5.0
+# The ping stays at ntfy's default priority. Priority 2 ("low", no sound by
+# ntfy's documentation) was tried on 2026-12-20 to stop the phone buzzing on
+# every copy: the ntfy app still fetched the message, but the iPhone
+# automation no longer ran (3 pings out of 3, sync.log). To silence the buzz,
+# turn off Sounds for ntfy in the iPhone's notification settings instead.
 UPSTREAM = "https://ntfy.sh"   # relays the wake-up to Apple's push service
 RETRY_AFTER = 3.0         # seconds before the one retry of a failed automatic ping
 KEEP = 50                 # messages kept for the app to fetch (built-in mode)
@@ -120,6 +136,27 @@ class Pusher:
         self.last_error: Optional[str] = None
         self._last_ping = -MIN_GAP    # time.monotonic() of the last automatic try
         self.paused_until: float = 0.0  # time.time(): no automatic ping before
+        self._last_path = self._path.with_name(self._path.stem + "-last")
+        self._boot = time.monotonic()
+        try:
+            self._boot_hash = self._last_path.read_text().strip()
+        except OSError:
+            self._boot_hash = ""
+        self._asked_hash = self._boot_hash
+
+    def _remember(self, h: str) -> None:
+        """Keep the hash of the clip last asked about, for the next start."""
+        if not h or h == self._asked_hash:
+            return
+        self._asked_hash = h
+        try:
+            fd = os.open(str(self._last_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                os.write(fd, h.encode("ascii", "replace"))
+            finally:
+                os.close(fd)
+        except OSError:
+            pass
 
     # -- settings ---------------------------------------------------------
     def settings(self) -> dict:
@@ -192,7 +229,15 @@ class Pusher:
             entry = storage.get(int(entry_id))
         except Exception:
             return False
-        if entry is None or entry.local_only or self.bridge.phone_has(entry.hash):
+        if entry is None:
+            return False
+        again = (entry.hash == self._boot_hash
+                 and time.monotonic() - self._boot < BOOT_WINDOW)
+        self._remember(entry.hash)
+        if again:
+            _log("no ping: this clip was already here before Clippy started")
+            return False
+        if entry.local_only or self.bridge.phone_has(entry.hash):
             return False
         with self._lock:
             self._pending = int(entry_id)

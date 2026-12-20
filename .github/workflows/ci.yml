@@ -84,6 +84,9 @@ jobs:
       - name: iPhone push self-test
         run: PYTHONPATH=. python scripts/iphone_push_test.py
 
+      - name: iPhone Bluetooth link self-test
+        run: PYTHONPATH=. python scripts/iphone_bluetooth_test.py
+
       - name: iPhone bridge mDNS restarts on an address change
         run: PYTHONPATH=. python scripts/iphone_mdns_restart_test.py
 
