@@ -6,6 +6,8 @@ stays the same — trust must follow the stable key, not the random device_id.
 Mirrors ``scripts/sync_selftest.py``'s two-in-process-engines harness. Proves:
  - a drifted sender is still received (crypto-matched + entry migrated)
  - a stale duplicate entry is deduped by fingerprint
+ - a peer is never re-keyed under our own id by a clip that comes back to us,
+   and one that was (up to 1.12.1) gets its id back
 
 Run:  PYTHONPATH=. python3 scripts/sync_drift_test.py
 """
@@ -82,6 +84,39 @@ fp = sync._fp_of(A.trusted[B.device_id]["pubkey"])
 A._adopt_peer_id(fp, B.device_id)
 assert B.device_id in A.trusted and old_b not in A.trusted, list(A.trusted)
 print("6. stale duplicate deduped by fingerprint")
+
+# --- our own frame coming back (a peer's saved address is now ours) ---
+from nacl.public import Box, PublicKey  # noqa: E402
+peer = A.trusted[B.device_id]
+own = {"from": A.device_id, "box": bytes(Box(A._priv, PublicKey(bytes.fromhex(
+    peer["pubkey"]))).encrypt(b'{"kind": "unpair"}')).hex()}
+A._handle_sync(own, "192.0.2.1")
+assert A.device_id not in A.trusted and B.device_id in A.trusted, list(A.trusted)
+A._adopt_peer_id(fp, A.device_id)
+assert A.device_id not in A.trusted and B.device_id in A.trusted, list(A.trusted)
+assert "own id" in sync._SYNC_LOG.read_text(), "the refusal must be logged"
+print("7. our own frame is refused; the peer keeps its id")
+
+peer["addr"] = "127.0.0.1"
+A._peers_online.pop(B.device_id, None)
+real_port, sync.config.SYNC_PORT = sync.config.SYNC_PORT, A.port
+assert A._peer_addrs(B.device_id, peer) == [], "must not send to ourselves"
+A._peer_addrs = lambda pid, peer: [("127.0.0.1", A.port)]   # reached us anyway
+assert A._ping_peer(B.device_id, peer) is False, "our own answer is not the peer's"
+del A._peer_addrs
+sync.config.SYNC_PORT = real_port
+print("8. our own address is never used for a peer")
+
+A.trusted[A.device_id] = A.trusted.pop(B.device_id)      # damage from <= 1.12.1
+send("hello-3"); time.sleep(1.0)
+assert "COPY:hello-3" in got, ("damaged entry: clip lost", got)
+assert B.device_id in A.trusted and A.device_id not in A.trusted, list(A.trusted)
+print("9. an entry saved under our own id gets its real id back on the next clip")
+
+r = A._pair_client("127.0.0.1", A.port, A.enter_pairing())
+assert not r["ok"] and "this device" in r["error"], r
+assert A.device_id not in A.trusted
+print("10. pairing with ourselves is refused")
 
 A.stop(); B.stop()
 print("\n✅ DEVICE-ID DRIFT SELF-HEAL TESTS PASSED")

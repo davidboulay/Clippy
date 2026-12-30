@@ -122,5 +122,39 @@ assert any("delivered" in ln and "127.0.0.1:48051" in ln and "attempt 1" in ln
     f"a first-attempt delivery to the primary address must be logged, got {new}"
 print("6. first-attempt delivery to the primary address is logged")
 
+# --- received and refused clips are logged on the receiving side -------------
+log = "\n".join(_log_lines())
+assert "text: received from" in log, log
+assert _TXT not in log, "clip contents must never be logged"
+A._handle_sync({"from": "deadbeef", "box": "00"}, "192.0.2.7")
+A._handle_sync({"from": "deadbeef", "box": "00"}, "192.0.2.7")
+rejected = [ln for ln in _log_lines() if "192.0.2.7 rejected" in ln]
+assert len(rejected) == 1, ("one line per address per minute", rejected)
+print("receiver logs what arrived, and what it refused (rate-limited)")
+
+# --- a file goes through the same way: stored, on the clipboard, logged ------
+files = []
+st.add_file_from_path = lambda path, name, mime, **k: 1
+cb.copy_file = files.append
+blob = pathlib.Path(tempfile.mkdtemp()) / "report.pdf"
+blob.write_bytes(b"%PDF-1.4 " + b"x" * 5000)
+
+
+class F:
+    kind = "file"; mime = "application/pdf"; html = None; text = None
+    filename = "report.pdf"; image_path = str(blob); size = blob.stat().st_size
+    hash = hashlib.sha256(blob.read_bytes()).hexdigest()
+
+
+B._peers_online[A.device_id] = ("127.0.0.1", 48051, "A")
+B._broadcast_entry(F())
+deadline = time.time() + 5
+while not files and time.time() < deadline:
+    time.sleep(0.05)
+assert files and pathlib.Path(files[0]).read_bytes() == blob.read_bytes(), files
+log = "\n".join(_log_lines())
+assert "media: 'report.pdf' from" in log and f"received ({F.size} B)" in log, log
+print("a file arrives, goes on the clipboard, and is logged")
+
 A.stop(); B.stop()
 print("\n✅ DELIVERY HARDENING TESTS PASSED")
