@@ -237,6 +237,7 @@ class Bridge:
         self._server: Optional[ThreadingHTTPServer] = None
         self._zc = None
         self._info = None
+        self._net = None          # sync.network_id mDNS was started on
 
     # -- linked iPhones ---------------------------------------------------
     def _load(self) -> Dict[str, dict]:
@@ -641,7 +642,9 @@ class Bridge:
         ip = lan_ip()
         if ip == "127.0.0.1":
             return
+        from .sync import network_id
         try:
+            self._net = network_id(ip)     # before Zeroconf opens its sockets
             self._zc = Zeroconf()
             self._info = self.service_info(ip)
             self._zc.register_service(self._info)
@@ -649,7 +652,9 @@ class Bridge:
             _log(f"mDNS publish failed: {exc!r}")
 
     def readvertise(self) -> None:
-        """Republish when our address changed (dock, hotspot, Wi-Fi)."""
+        """Republish when our address or network card changed (dock, hotspot,
+        Wi-Fi). A dock's card comes back as a new one, often with the same
+        address: see sync.network_id."""
         if self._server is None:
             return
         if self._zc is None:
@@ -658,7 +663,8 @@ class Bridge:
         ip = lan_ip()
         if ip == "127.0.0.1" or self._info is None:
             return
-        if socket.inet_aton(ip) in (self._info.addresses or []):
+        from .sync import network_id
+        if network_id(ip) == self._net:
             try:
                 self._zc.update_service(self._info)
             except Exception:
@@ -682,7 +688,7 @@ class Bridge:
             self._advertise()
 
         threading.Thread(target=restart, daemon=True).start()
-        _log(f"address changed to {ip}: {self.host()} re-published")
+        _log(f"network changed, now {ip}: {self.host()} re-published")
 
 
 # -- helpers --------------------------------------------------------------------

@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import zeroconf  # noqa: E402
 
-from clippy import iphone  # noqa: E402
+from clippy import iphone, sync  # noqa: E402
 
 FAILURES = []
 
@@ -51,6 +51,8 @@ class FakeZC:
 zeroconf.Zeroconf = FakeZC
 address = {"ip": "192.168.1.88"}
 iphone.lan_ip = lambda: address["ip"]
+card = {"index": 4}
+sync.network_id = lambda ip: (ip, card["index"])
 
 bridge = iphone.Bridge(port=0, state_dir=_TMP)
 bridge._server = object()          # "serving": readvertise only runs then
@@ -73,6 +75,15 @@ fresh = FakeZC.made[-1]
 check("new address: registered fresh, with the new address",
       len(fresh.registered) == 1
       and fresh.registered[0].parsed_addresses() == ["172.20.10.12"])
+
+card["index"] = 9                  # docked again: same address, new network card
+bridge.readvertise()
+for _ in range(50):
+    if len(FakeZC.made) == 3:
+        break
+    time.sleep(0.02)
+check("same address on a new card: a fresh Zeroconf",
+      fresh.closed and len(FakeZC.made) == 3)
 
 if FAILURES:
     print("FAILED: " + ", ".join(FAILURES))

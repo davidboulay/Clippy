@@ -128,6 +128,7 @@ _PAIR_PROTO = 2
 _PAIR_TRANSCRIPT = b"clippy-pair-v2"
 _PAIR_TIMEOUT = 120          # seconds a shown code stays valid
 _PAIR_MAX_ATTEMPTS = 5       # failed guesses before the code is burned
+_SAME_ID = "that is this device, or a copy of it with the same Clippy id"
 _CONN_TIMEOUT = 5
 _MAX_PAIR_MSG = 4096         # pre-auth frames (pair_*) are tiny; cap hard
 _MAX_CONN = 16              # concurrent inbound connections; excess is dropped
@@ -147,6 +148,9 @@ _SEEN_TTL = 30               # seconds a hash stays "seen". Long enough to absor
                              # silently suppressed forever.
 _SEND_ATTEMPTS = 3           # text delivery retries before giving up
 _SEND_BACKOFF = 0.4          # seconds between attempts (grows per round)
+_REJECT_LOG_EVERY = 60       # seconds between "rejected" log lines per address:
+                             # anyone on the LAN can cause one, so don't let
+                             # them push the useful lines out of sync.log
 
 
 def sync_available() -> bool:
@@ -311,6 +315,33 @@ def _local_ip() -> str:
         s.close()
 
 
+def _adapters() -> list:
+    try:
+        import ifaddr   # zeroconf depends on it, so it is there when sync is
+        return list(ifaddr.get_adapters())
+    except Exception:
+        return []
+
+
+def network_id(ip: str) -> tuple:
+    """(address, index of the network card that has it).
+
+    The address alone doesn't say whether mDNS sockets still work. Measured
+    2026-12-30: a dock's Ethernet card is removed and created again on every
+    dock and on some wakes. It comes back with the same address but as a new
+    card, and sockets opened on the old one reach nobody."""
+    for a in _adapters():
+        if any(i.ip == ip for i in a.ips):
+            return ip, a.index
+    return ip, None
+
+
+def _own_ips() -> set:
+    """Every IPv4 address of this machine."""
+    ips = {i.ip for a in _adapters() for i in a.ips if isinstance(i.ip, str)}
+    return ips | {_local_ip(), "127.0.0.1"}
+
+
 def _unreachable_error(targets, exc: Optional[BaseException] = None) -> str:
     """Pairing error for peers whose sync port never answered.
 
@@ -362,6 +393,9 @@ class SyncEngine:
         self._zc = None
         self._info = None
         self._browser = None
+        self._net = None                              # network_id discovery runs on
+        self._zc_lock = threading.Lock()              # held while it is (re)started
+        self._reject_logged: Dict[str, float] = {}    # address -> last log line
         self._peers_online: Dict[str, tuple] = {}   # id -> (ip, port, name)
         self._pairing = None                          # dict while in pairing mode
         self._pair_lock = threading.Lock()            # guards _pairing mutations
@@ -436,6 +470,13 @@ class SyncEngine:
             _log(f"pairing: {len(stale)} device(s) paired before the security "
                  f"update are disabled pending re-pair: "
                  f"{', '.join(e.get('name', i) for i, e in stale.items())}")
+        if self.device_id in trusted:
+            # Left by versions up to 1.12.1 (see _open_frame). The key is right
+            # and only the id is wrong, so keep it: the device's next clip puts
+            # it back under its own id.
+            _log(f"pairing: '{trusted[self.device_id].get('name', '?')}' is saved "
+                 f"under this device's own id. It is put right when that device "
+                 f"next sends something, or when you pair it again")
         return trusted, stale
 
     def _load_peers_raw(self) -> Dict[str, dict]:
@@ -515,7 +556,7 @@ class SyncEngine:
         single entry keyed under ``new_id`` (keeping the freshest name/addr) and
         drop the stale duplicates. Returns the canonical entry, or ``None`` if
         no trusted peer matches ``fp`` (a genuine stranger — left untrusted)."""
-        if not fp or not new_id:
+        if not fp or not new_id or new_id == self.device_id:
             return None
         dups = [eid for eid in list(self.trusted)
                 if _fp_of(self.trusted[eid].get("pubkey", "")) == fp]
@@ -542,8 +583,16 @@ class SyncEngine:
         Tries the named ``from`` peer first, then every other trusted key — NaCl
         Box authenticates, so only the real sender's key decrypts. On a match
         under a changed id, migrates the trusted entry (``_adopt_peer_id``) so
-        delivery survives a regenerated ``device-id`` without a re-pair."""
+        delivery survives a regenerated ``device-id`` without a re-pair.
+
+        A frame naming *us* as the sender is our own, sent to a peer whose saved
+        address is now ours. It must be refused before decrypting: a Box key is
+        the same in both directions, so it would open with that peer's key and
+        re-key the peer under our own id. From then on everything for that peer
+        came back here, and it showed as online because we answered the ping."""
         sender = frame.get("from")
+        if sender == self.device_id:
+            return None, None, None
         try:
             cipher = bytes.fromhex(frame.get("box", ""))
         except (ValueError, TypeError):
@@ -599,9 +648,11 @@ class SyncEngine:
         self._running = True
         self._server = self._bind_listener()
         threading.Thread(target=self._serve, daemon=True).start()
+        with self._zc_lock:
+            self._advertise()
+        # After discovery is up: the loop starts it over if it finds it missing.
         self._live_thread = threading.Thread(target=self._liveness_loop, daemon=True)
         self._live_thread.start()
-        self._advertise()
 
     def stop(self) -> None:
         self._running = False
@@ -612,23 +663,16 @@ class SyncEngine:
                 self._server.close()
             except OSError:
                 pass
-        if self._zc is not None:
-            try:
-                self._zc.close()
-            except Exception:
-                pass
+        with self._zc_lock:
+            self._close_discovery()
 
     def restart_network(self) -> None:
         """Re-establish discovery + the listening socket — e.g. after the
         machine wakes from sleep, when mDNS and sockets often go stale."""
         if not sync_available() or self._priv is None:
             return
-        try:
-            if self._zc is not None:
-                self._zc.close()
-        except Exception:
-            pass
-        self._zc = self._browser = None
+        with self._zc_lock:
+            self._close_discovery()
         try:
             if self._server is not None:
                 self._server.close()   # makes the old _serve accept() break out
@@ -639,44 +683,71 @@ class SyncEngine:
             self._running = True
             self._server = self._bind_listener()
             threading.Thread(target=self._serve, daemon=True).start()
-            self._advertise()
+            with self._zc_lock:
+                self._advertise()
             print("[clippy-sync] network restarted (wake/resume)", file=sys.stderr)
         except Exception as exc:
             print(f"[clippy-sync] restart failed: {exc}", file=sys.stderr)
 
     def readvertise(self) -> None:
-        """Cheap mDNS refresh (no socket teardown) — call periodically so peers
-        that dropped off rediscover us, and so a changed local address is
-        published instead of the one we happened to have at startup.
-
-        Rebuilding matters: ``_info`` is a snapshot, so re-announcing it after a
-        network change just repeats the stale address. Measured — a laptop paired
-        on the LAN joined an iPhone hotspot, registered ``172.20.10.8``, came back
-        to the LAN, and kept advertising the hotspot address. Peers dutifully
-        relearned it (that part is by design) and every send then timed out
-        against an unroutable host until the app was restarted.
+        """mDNS refresh — call periodically so peers that dropped off rediscover
+        us. Starts discovery over instead when the network changed.
 
         Safe if discovery isn't up."""
-        if not _HAVE_ZC or self._zc is None or self._info is None:
+        if self._follow_network():
             return
-        old = self._info
-        ip = _local_ip()
-        # 127.0.0.1 is what _local_ip falls back to with no route; advertising it
-        # would be worse than keeping a stale address, so leave it alone.
-        changed = (ip != "127.0.0.1"
-                   and socket.inet_aton(ip) not in (old.addresses or []))
-        if changed:
-            self._info = self._service_info(ip)
+        zc, info = self._zc, self._info
+        if zc is None or info is None:
+            return
         try:
-            self._zc.update_service(self._info)
+            zc.update_service(info)
         except Exception:
             try:
-                self._zc.unregister_service(old)
-                self._zc.register_service(self._info)
+                zc.unregister_service(info)
+                zc.register_service(info)
             except Exception:
                 pass
-        if changed:
-            _log(f"mDNS: local address changed to {ip} — re-advertised")
+
+    def _follow_network(self) -> bool:
+        """Start discovery over if this machine is on another network card or
+        address than the one discovery was started on. True if it was needed.
+
+        Zeroconf opens its sockets on the cards present when it starts and never
+        looks again. Republishing the record with the new address was therefore
+        not enough: it went out on the old card. Measured 2026-12-30: a laptop
+        started on Wi-Fi and then docked, and a desktop kept sending to the
+        laptop's Wi-Fi address; the desktop's own Clippy had started before its
+        network was up, so it listened on loopback only and heard nobody.
+
+        Off the caller's thread: closing waits for the goodbye packets."""
+        if not _HAVE_ZC:
+            return False
+        ip = _local_ip()
+        if ip == "127.0.0.1":
+            return False   # no network now: nothing better to move to
+        if self._zc is None:
+            if not self._running:
+                return False   # never started, or stopped
+        elif network_id(ip) == self._net:
+            return False
+        if not self._zc_lock.acquire(blocking=False):
+            return True        # being (re)started right now
+
+        def restart():
+            try:
+                old = self._net
+                self._close_discovery()
+                if self._running:
+                    self._advertise()
+                    was = old[0] if old else "none"
+                    how = (f"still {ip}, on a new network card" if was == ip
+                           else f"{was} -> {ip}")
+                    _log(f"mDNS: network changed ({how}), discovery restarted")
+            finally:
+                self._zc_lock.release()
+
+        threading.Thread(target=restart, daemon=True).start()
+        return True
 
     # -- discovery (mDNS) ------------------------------------------------
     def _service_info(self, ip: str):
@@ -695,15 +766,33 @@ class SyncEngine:
         )
 
     def _advertise(self) -> None:
-        if not _HAVE_ZC:
+        """Start discovery on the current network. Call with _zc_lock held."""
+        if not _HAVE_ZC or self._zc is not None:
             return
-        self._zc = Zeroconf()
-        self._info = self._service_info(_local_ip())
+        # Read before Zeroconf opens its sockets: if the network comes up in
+        # between, this holds the old value and the next check starts over.
+        net = network_id(_local_ip())
         try:
-            self._zc.register_service(self._info)
+            zc = Zeroconf()
+        except Exception as exc:
+            _log(f"mDNS: could not start ({exc!r}), will try again")
+            return
+        self._net, self._info = net, self._service_info(net[0])
+        try:
+            zc.register_service(self._info)
         except Exception:
             pass
-        self._browser = ServiceBrowser(self._zc, config.SYNC_SERVICE, handlers=[self._on_zc])
+        self._browser = ServiceBrowser(zc, config.SYNC_SERVICE, handlers=[self._on_zc])
+        self._zc = zc
+
+    def _close_discovery(self) -> None:
+        """Stop discovery. Call with _zc_lock held."""
+        zc, self._zc, self._info, self._browser = self._zc, None, None, None
+        if zc is not None:
+            try:
+                zc.close()
+            except Exception:
+                pass
 
     def _on_zc(self, zeroconf, service_type, name, state_change):
         try:
@@ -772,6 +861,10 @@ class SyncEngine:
                 if not frame:
                     return
                 kind = frame.get("type")
+                try:
+                    ip = conn.getpeername()[0]
+                except OSError:
+                    ip = ""
                 if kind == "pair_hello":
                     self._handle_pair_server(conn, frame)
                 elif kind == "ping":
@@ -780,17 +873,33 @@ class SyncEngine:
                     # clipboard data is exposed.
                     _send_frame(conn, {"type": "pong", "id": self.device_id})
                 elif kind == "sync":
-                    self._handle_sync(frame)
+                    self._handle_sync(frame, ip)
                 elif kind == "media":
                     conn.settimeout(120)     # a large transfer can take a while
-                    self._handle_media(conn, frame)
+                    self._handle_media(conn, frame, ip)
         finally:
             self._conn_slots.release()
 
     # -- sync transport --------------------------------------------------
-    def _handle_sync(self, frame: dict) -> None:
-        sender, _peer, clear = self._open_frame(frame)
+    def _log_rejected(self, frame: dict, ip: str) -> None:
+        """Say why a clip was refused. Without this a sender logs "delivered"
+        and nothing anywhere shows that it was dropped here."""
+        now = time.time()
+        with self._lock:
+            if now - self._reject_logged.get(ip, 0) < _REJECT_LOG_EVERY:
+                return
+            if len(self._reject_logged) >= 64:
+                self._reject_logged.clear()
+            self._reject_logged[ip] = now
+        why = ("it carries this device's own id"
+               if frame.get("from") == self.device_id else
+               "not from a paired device (if it should be, pair the two again)")
+        _log(f"receive: clip from {ip or 'unknown address'} rejected: {why}")
+
+    def _handle_sync(self, frame: dict, ip: str = "") -> None:
+        sender, peer, clear = self._open_frame(frame)
         if clear is None:
+            self._log_rejected(frame, ip)
             return  # not paired / undecryptable -> reject
         try:
             env = json.loads(clear.decode("utf-8"))
@@ -802,7 +911,7 @@ class SyncEngine:
             # mutual (otherwise our side keeps showing them paired and green).
             self._drop_trust(sender)
             return
-        self.on_receive(env)
+        self.on_receive(env, self._name_of(peer))
 
     def _drop_trust(self, peer_id) -> None:
         if peer_id and self.trusted.pop(peer_id, None) is not None:
@@ -814,11 +923,14 @@ class SyncEngine:
                 except Exception:
                     pass
 
-    def on_receive(self, env: dict) -> None:
+    def on_receive(self, env: dict, sender: str = "a peer") -> None:
         if env.get("origin") == self.device_id:
             return
         h = env.get("hash")
-        if not h or self._seen_has(h):
+        if not h:
+            return
+        if self._seen_has(h):
+            _log(f"text: from {sender} skipped, same as one from the last {_SEEN_TTL} s")
             return
         if env.get("kind") != "text":
             return  # v0: text only
@@ -830,19 +942,21 @@ class SyncEngine:
         self._seen_add(h)
         try:
             storage.add_text(text, "text/plain")
-        except Exception:
-            pass
+        except Exception as exc:
+            _log(f"text: from {sender} not saved to the history: {exc!r}")
         try:
             from . import clipboard
             clipboard.copy_text(text)   # plain text only (v0)
-        except Exception:
-            pass
+            _log(f"text: received from {sender} ({len(text)} chars)")
+        except Exception as exc:
+            _log(f"text: from {sender} not put on the clipboard: {exc!r}")
         self._notify_received()
 
     # -- media receive (streamed) ----------------------------------------
-    def _handle_media(self, conn, frame) -> None:
+    def _handle_media(self, conn, frame, ip: str = "") -> None:
         _sender, peer, clear = self._open_frame(frame)
         if clear is None:
+            self._log_rejected(frame, ip)
             return
         try:
             box = Box(self._priv, PublicKey(bytes.fromhex(peer["pubkey"])))  # for chunks
@@ -851,7 +965,12 @@ class SyncEngine:
             return
         h = manifest.get("hash")
         size = int(manifest.get("size", 0))
-        if not h or self._seen_has(h):
+        what = (f"{os.path.basename(str(manifest.get('name') or 'file'))!r} "
+                f"from {self._name_of(peer)}")
+        if not h:
+            return
+        if self._seen_has(h):
+            _log(f"media: {what} skipped, same as one from the last {_SEEN_TTL} s")
             return
         # Clamp to the hard ceiling, not just the user's setting: a peer names
         # the size and we stream that many decrypted bytes to disk, so a value
@@ -859,9 +978,9 @@ class SyncEngine:
         # be honoured beyond the ceiling regardless of the stored preference.
         cap = min(int(settings.get("sync_max_bytes") or 0), config.SYNC_MAX_CEILING)
         if size <= 0 or size > cap:
+            _log(f"media: {what} refused: {size} B, the limit is {cap} B")
             return  # over the cap (or empty) -> refuse
         import hashlib as _hl
-        import os
         import tempfile
         fd, tmp = tempfile.mkstemp(prefix="clippy-recv-")
         os.close(fd)
@@ -876,12 +995,15 @@ class SyncEngine:
                     out.write(chunk)
                     hasher.update(chunk)
                     received += len(chunk)
-        except Exception:
+        except Exception as exc:
+            _log(f"media: {what} failed after {received} of {size} B: {exc!r}")
             self._safe_unlink(tmp)
             return
         if received != size or hasher.hexdigest() != h:
+            _log(f"media: {what} incomplete or damaged ({received} of {size} B)")
             self._safe_unlink(tmp)        # incomplete / corrupt
             return
+        _log(f"media: {what} received ({size} B)")
         self._seen_add(h)                 # before inject (loop prevention)
         self._store_and_inject_media(manifest, tmp)
 
@@ -943,7 +1065,8 @@ class SyncEngine:
                     self._group_arrived(gid, n, pos, str(dest))
                     return  # _group_arrived injects and notifies
             self._notify_received()
-        except Exception:
+        except Exception as exc:
+            _log(f"media: received, but not put on the clipboard: {exc!r}")
             self._safe_unlink(tmp)
 
     def _group_arrived(self, gid: str, n: int, pos: int, path: str) -> None:
@@ -1076,7 +1199,10 @@ class SyncEngine:
         """Ordered, de-duped candidate (ip, port) for a peer: the live mDNS
         address first, then the last-known stored address. Trying *both* (not
         just one) is what survives a stale mDNS record or a dual-homed peer
-        whose advertised IP is momentarily unroutable."""
+        whose advertised IP is momentarily unroutable.
+
+        Our own address is left out: a peer's saved address can become ours when
+        the router hands it on, and a clip sent there only comes back here."""
         addrs = []
         online = self._peers_online.get(pid)
         if online:
@@ -1085,7 +1211,8 @@ class SyncEngine:
             a = (peer["addr"], config.SYNC_PORT)
             if a not in addrs:
                 addrs.append(a)
-        return addrs
+        own = _own_ips()
+        return [a for a in addrs if not (a[0] in own and a[1] == self.port)]
 
     def _broadcast_entry(self, entry) -> None:
         if getattr(entry, "local_only", False):
@@ -1274,6 +1401,7 @@ class SyncEngine:
         UI can show when the check last ran, instead of trusting mDNS presence
         which lags a peer that dropped off without a goodbye."""
         while self._running:
+            self._follow_network()
             for pid, peer in list(self.trusted.items()):
                 if self._ping_peer(pid, peer):
                     self._last_seen[pid] = time.time()
@@ -1296,7 +1424,8 @@ class SyncEngine:
                     s.settimeout(2)
                     _send_frame(s, {"type": "ping", "id": self.device_id})
                     reply = _recv_frame(s, limit=_MAX_PAIR_MSG)
-                if reply and reply.get("type") == "pong":
+                if (reply and reply.get("type") == "pong"
+                        and reply.get("id") != self.device_id):
                     return True
             except OSError:
                 continue
@@ -1373,6 +1502,9 @@ class SyncEngine:
         msg_b = _unhex(frame.get("spake", ""))
         if not pk_b or not id_b or msg_b is None:
             self._pair_fail(conn, "bad request")
+            return
+        if id_b == self.device_id:
+            _send_frame(conn, {"type": "pair_err", "reason": _SAME_ID})
             return
         try:
             bytes.fromhex(pk_b)
@@ -1487,6 +1619,8 @@ class SyncEngine:
                 ack = _recv_frame(s, limit=_MAX_PAIR_MSG)
                 if not ack or ack.get("type") != "pair_ack":
                     return {"ok": False, "error": (ack or {}).get("reason", "no ack")}
+                if ack.get("id") == self.device_id:
+                    return {"ok": False, "error": _SAME_ID}
                 pk_a = ack.get("pubkey", "")
                 msg_a = _unhex(ack.get("spake", ""))
                 if not pk_a or msg_a is None:
