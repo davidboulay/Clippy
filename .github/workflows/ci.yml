@@ -117,5 +117,8 @@ jobs:
       - name: Quiet start, panel after an update
         run: PYTHONPATH=. python scripts/quiet_start_test.py
 
+      - name: Clean stop on SIGTERM
+        run: PYTHONPATH=. python scripts/clean_stop_test.py
+
       - name: Local nicknames for paired devices
         run: PYTHONPATH=. python scripts/peer_names_test.py
