@@ -27,6 +27,7 @@ they are safe anywhere and run on every PR.
 | `desktops_test.py` | per-desktop shortcut round-trips (Omarchy Lua block, plain-Hyprland `source =`) leave the user's config otherwise untouched; Omarchy `colors.toml` parsing, incl. `#rrggbb` values vs. TOML comments |
 | `excluded_apps_test.py` | which app a clip came from (systemd unit names, helper processes), excluded-app rules, a dictation tool's put-back left alone, "Save, but don't sync" clips never synced, secret copies skipped |
 | `iphone_mdns_restart_test.py` | the iPhone bridge starts mDNS over when this computer's address changes (home Wi-Fi → iPhone hotspot) |
+| `netwatch_test.py` | a change of our own network (wake, dock, Wi-Fi) refreshes the mDNS names at once and only once; containers and VPNs don't; the timer still works without netlink |
 | `sync_selftest.py`, `sync_delivery_test.py`, `sync_drift_test.py`, `sync_readvertise_test.py` | LAN sync: crypto, delivery hardening, device-id drift, mDNS refresh |
 | `mac_selector_test.py`, `mac_pasteboard_test.py` | PyObjC selector prototypes and macOS pasteboard MIME honesty (no Mac required) |
 

@@ -91,8 +91,10 @@ name that **Clippy owns**: `clippy-<6 chars of the device id>.local`, e.g.
   another machine, and it does not depend on Avahi's host name. Problem 4
   (renames) can't happen to it.
 - **No root**, nothing to install. Works the same on macOS.
-- **Updated on every network change** (`readvertise()` already refreshes the
-  address), so it follows dock, undock, hotspot and Wi-Fi: problem 5 goes away.
+- **Updated on every network change**: on Linux the kernel reports it and
+  `readvertise()` runs within a second (`clippy/netwatch.py`), with a
+  60-second timer as a safety net. So it follows dock, undock, hotspot and
+  Wi-Fi: problem 5 goes away.
 - Publish the **IPv4 address only** and make the bridge listen **dual-stack**
   (`::` with `IPV6_V6ONLY=0`). Either way, problem 6 goes away.
 

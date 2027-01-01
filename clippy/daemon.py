@@ -779,12 +779,10 @@ def run_daemon() -> int:
         engine._on_progress = (
             lambda name, sent, total, done:
             GLib.idle_add(controller.progress_update, name, sent, total, done))
-        # Keep our mDNS presence fresh so peers re-discover us after blips.
-        GLib.timeout_add_seconds(180, lambda: (engine.readvertise(), True)[1])
-    if bridge is not None:
-        # Same for the iPhone's clippy-<id>.local name: follow dock/undock,
-        # hotspot and Wi-Fi changes, or the shortcut hangs on a stale address.
-        GLib.timeout_add_seconds(60, lambda: (bridge.readvertise(), True)[1])
+    # Keep our mDNS names fresh, or peers lose us and the iPhone's shortcut hangs
+    # on a stale clippy-<id>.local. The iPhone first: nothing retries there.
+    from . import netwatch
+    netwatch.NetWatch(s.readvertise for s in (bridge, engine) if s is not None).start()
 
     # Which window has focus, so a copy can be traced to its app (KDE only;
     # see sources.FocusTracker). Excluded apps rely on it for ordinary apps.
