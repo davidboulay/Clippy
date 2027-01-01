@@ -238,6 +238,7 @@ class Bridge:
         self._zc = None
         self._info = None
         self._net = None          # sync.network_id mDNS was started on
+        self._zc_lock = threading.Lock()    # held while mDNS starts, restarts or stops
 
     # -- linked iPhones ---------------------------------------------------
     def _load(self) -> Dict[str, dict]:
@@ -599,7 +600,8 @@ class Bridge:
         self._server = srv
         threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.5},
                          daemon=True).start()
-        self._advertise()
+        with self._zc_lock:
+            self._advertise()
         _log(f"listening on port {self.port} as {self.host()}")
 
     def ensure_running(self) -> None:
@@ -614,12 +616,8 @@ class Bridge:
                 srv.server_close()
             except Exception:
                 pass
-        zc, self._zc = self._zc, None
-        if zc is not None:
-            try:
-                zc.close()
-            except Exception:
-                pass
+        with self._zc_lock:
+            self._close_mdns()
 
     # -- mDNS -----------------------------------------------------------------
     def service_info(self, ip: str):
@@ -633,7 +631,19 @@ class Bridge:
             properties={"id": self.device_id, "name": self.machine_name()},
         )
 
+    def _close_mdns(self) -> None:
+        """Withdraw the .local name. Call with _zc_lock held."""
+        zc, self._zc, self._info = self._zc, None, None
+        if zc is not None:
+            try:
+                zc.close()     # sends the goodbye for the old address
+            except Exception:
+                pass
+
     def _advertise(self) -> None:
+        """Publish the .local name. Call with _zc_lock held."""
+        if self._zc is not None:
+            return
         try:
             from zeroconf import Zeroconf
         except Exception:
@@ -650,45 +660,40 @@ class Bridge:
             self._zc.register_service(self._info)
         except Exception as exc:
             _log(f"mDNS publish failed: {exc!r}")
+            self._close_mdns()     # so the next refresh starts over
 
     def readvertise(self) -> None:
         """Republish when our address or network card changed (dock, hotspot,
-        Wi-Fi). A dock's card comes back as a new one, often with the same
-        address: see sync.network_id."""
-        if self._server is None:
-            return
-        if self._zc is None:
-            self._advertise()
-            return
-        ip = lan_ip()
-        if ip == "127.0.0.1" or self._info is None:
-            return
-        from .sync import network_id
-        if network_id(ip) == self._net:
-            try:
-                self._zc.update_service(self._info)
-            except Exception:
-                pass
-            return
-        # The address changed: start mDNS over, as a restart would. Updating the
-        # record in place was not enough. Measured 2026-12-15: Clippy started on
-        # the home Wi-Fi, the laptop then joined the iPhone's hotspot, and the
-        # in-place update went out, yet the iPhone (the hotspot itself) kept
-        # hanging on clippy-xxxxxx.local, so the ntfy app and the shortcuts got
-        # nothing while the IP address worked. A fresh Zeroconf (goodbye for
-        # the old address, then probe and announce the new one) fixed it at
-        # once. Off the main loop: closing waits for the goodbye packets.
-        old_zc, self._zc, self._info = self._zc, None, None
+        Wi-Fi), announce the name again when it didn't. A dock's card comes back
+        as a new one, often with the same address: see sync.network_id.
 
-        def restart():
-            try:
-                old_zc.close()     # sends the goodbye for the old address
-            except Exception:
-                pass
+        Blocks for up to ~2 s, so never on the GTK thread (see netwatch)."""
+        with self._zc_lock:
+            if self._server is None:
+                return
+            ip = lan_ip()
+            if ip == "127.0.0.1":
+                return
+            from .sync import network_id
+            if self._zc is not None and network_id(ip) == self._net:
+                try:
+                    self._zc.update_service(self._info)
+                except Exception:
+                    pass
+                return
+            # The address changed: start mDNS over, as a restart would. Updating
+            # the record in place was not enough. Measured 2026-12-15: Clippy
+            # started on the home Wi-Fi, the laptop then joined the iPhone's
+            # hotspot, and the in-place update went out, yet the iPhone (the
+            # hotspot itself) kept hanging on clippy-xxxxxx.local, so the ntfy
+            # app and the shortcuts got nothing while the IP address worked. A
+            # fresh Zeroconf (goodbye for the old address, then probe and
+            # announce the new one) fixed it at once.
+            moved = self._zc is not None
+            self._close_mdns()
             self._advertise()
-
-        threading.Thread(target=restart, daemon=True).start()
-        _log(f"network changed, now {ip}: {self.host()} re-published")
+            if moved and self._zc is not None:
+                _log(f"network changed, now {ip}: {self.host()} re-published")
 
 
 # -- helpers --------------------------------------------------------------------

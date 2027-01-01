@@ -90,6 +90,9 @@ jobs:
       - name: iPhone bridge mDNS restarts on an address change
         run: PYTHONPATH=. python scripts/iphone_mdns_restart_test.py
 
+      - name: Network change watcher self-test
+        run: PYTHONPATH=. python scripts/netwatch_test.py
+
       - name: Excluded apps (source detection, put-backs, secret copies, no sync)
         run: PYTHONPATH=. python scripts/excluded_apps_test.py
 

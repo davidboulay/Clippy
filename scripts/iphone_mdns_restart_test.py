@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -35,6 +36,7 @@ class FakeZC:
     made = []
 
     def __init__(self):
+        time.sleep(0.02)               # the real one takes a moment too
         self.registered, self.updated, self.closed = [], [], False
         FakeZC.made.append(self)
 
@@ -84,6 +86,34 @@ for _ in range(50):
     time.sleep(0.02)
 check("same address on a new card: a fresh Zeroconf",
       fresh.closed and len(FakeZC.made) == 3)
+
+# A wake is several network changes at once: overlapping refreshes must not
+# start a second Zeroconf that nobody closes.
+address["ip"] = "192.168.1.88"
+made = len(FakeZC.made)
+threads = [threading.Thread(target=bridge.readvertise) for _ in range(8)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+check("overlapping refreshes: one fresh Zeroconf",
+      len(FakeZC.made) == made + 1 and [z.closed for z in FakeZC.made].count(False) == 1)
+
+# A card that is only half up can refuse the announcement: start over next time.
+address["ip"] = "192.168.1.89"
+register, FakeZC.register_service = FakeZC.register_service, lambda *_: 1 / 0
+bridge.readvertise()
+check("announcement failed: nothing left open", all(z.closed for z in FakeZC.made))
+FakeZC.register_service = register
+bridge.readvertise()
+check("announcement failed: done on the next refresh",
+      FakeZC.made[-1].registered and not FakeZC.made[-1].closed)
+
+bridge._server = None              # stopped (last iPhone removed)
+bridge._close_mdns()
+bridge.readvertise()
+check("stopped: a late refresh doesn't bring the name back",
+      all(z.closed for z in FakeZC.made))
 
 if FAILURES:
     print("FAILED: " + ", ".join(FAILURES))
