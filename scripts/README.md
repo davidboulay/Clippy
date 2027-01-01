@@ -28,6 +28,7 @@ they are safe anywhere and run on every PR.
 | `excluded_apps_test.py` | which app a clip came from (systemd unit names, helper processes), excluded-app rules, a dictation tool's put-back left alone, "Save, but don't sync" clips never synced, secret copies skipped |
 | `iphone_mdns_restart_test.py` | the iPhone bridge starts mDNS over when this computer's address changes (home Wi-Fi → iPhone hotspot) |
 | `netwatch_test.py` | a change of our own network (wake, dock, Wi-Fi) refreshes the mDNS names at once and only once; containers and VPNs don't; the timer still works without netlink |
+| `clean_stop_test.py` | SIGTERM ends the GTK loop every time, also when it comes before the loop runs, so the cleanup happens; needs GTK and a display for the real part |
 | `sync_selftest.py`, `sync_delivery_test.py`, `sync_drift_test.py`, `sync_readvertise_test.py` | LAN sync: crypto, delivery hardening, device-id drift, mDNS refresh |
 | `mac_selector_test.py`, `mac_pasteboard_test.py` | PyObjC selector prototypes and macOS pasteboard MIME honesty (no Mac required) |
 

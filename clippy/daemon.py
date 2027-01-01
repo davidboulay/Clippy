@@ -738,6 +738,30 @@ def _recover_capture() -> None:
         pass
 
 
+def _quit_on_sigterm() -> None:
+    """Leave the GTK main loop on SIGTERM, so the cleanup after it runs.
+
+    A plain SIGTERM (kill, or a service manager stopping only this process)
+    would end Python before that cleanup, leaving the wl-paste watcher behind;
+    the next daemon then adds a second one and every copy is stored twice.
+
+    Not at PRIORITY_HIGH. That runs the handler before GDK's Wayland source has
+    finished its turn, leaving a read on the display open. Gtk.main() then ends
+    with a round trip to the compositor that waits for that read forever: no
+    cleanup ran, and systemd killed Clippy after its stop timeout. Not
+    signal.signal() either: it loses a SIGTERM that comes before the loop runs.
+    """
+    import signal
+
+    from gi.repository import GLib, Gtk
+
+    def on_sigterm() -> bool:
+        Gtk.main_quit()
+        return True
+
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, on_sigterm)
+
+
 def run_daemon() -> int:
     try:
         clipboard.require_tools()
@@ -853,13 +877,7 @@ def run_daemon() -> int:
     # A shortcut capture cut short by a quit or crash can leave the desktop's
     # global shortcuts suspended (Plasma); lift that on the way in and out.
     _recover_capture()
-    # A plain SIGTERM (kill, or a service manager stopping only this process)
-    # would end Python before the cleanup below runs, leaving the wl-paste
-    # watcher behind; the next daemon then adds a second one and every copy
-    # is stored twice. Quit through the main loop instead.
-    import signal
-    GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGTERM,
-                         lambda: (Gtk.main_quit(), False)[1])
+    _quit_on_sigterm()
     print("clippy: daemon started.")
     try:
         Gtk.main()
