@@ -1,0 +1,23 @@
+Architectures: all
+Codename: stable
+Components: main
+Date: Sat, 02 Jan 2027 11:59:45 +0000
+Label: Clippy
+Origin: Clippy
+Suite: stable
+MD5Sum:
+ 9ab1a6aaba803521ec13c0ad863857c4            69956 Packages
+ 12764d1fa4ce94c8a0937b467c04e948             8218 Packages.gz
+ f987254473c6008e596e9069dd6b7fc1              134 Release
+SHA1:
+ 833c49f4e219406d185ad7ee3b4b3d45a3df7c09            69956 Packages
+ 9044ef4b21abc8b4863f40af9c23bb1cd4c2cab2             8218 Packages.gz
+ 9f94a832663251797e0954b62908ce753adf3106              134 Release
+SHA256:
+ a0f101685fce1b18eba91e49354545c462cd5aa9371923106a2e3ecfaaafeeb5            69956 Packages
+ f04cc7bd60d5efe07ebea71c2ddec5cb025313da88ce94fbddb13d8a5ce27f78             8218 Packages.gz
+ 3e573b5f631f873645bfb75be85bde55c53fe7c5d714499a8c0637e2c10befd8              134 Release
+SHA512:
+ 421640e4059960fe22d39a97724e0e02e1613917d90898534e25be77476d79be4e372a4f9f33a9bc9a4eb70b10c9f9d4f8b2a66267a12a5c0c2880aae92b1f9a            69956 Packages
+ 2a29ad6790b89ebf935eb38085086c9d27207b26ef7c4319e662b358f39fed27e05d722209137b5626e5dafc9d8fe97391d4dc681b3188b90aa27dc959de8b25             8218 Packages.gz
+ b2ca8811cb683349b2f2f2f3cf4bada20838b8a5c83fb71eb387ac21a529fb5a2ccac150b02c818f5d01a74b7ffbfb63057f87c1672a52ee0226281e7846fe43              134 Release
