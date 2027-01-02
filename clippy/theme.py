@@ -12,48 +12,8 @@ from pathlib import Path
 from typing import List
 
 from . import settings
+from .brand import BADGES, DARK as _DARK, LIGHT as _LIGHT
 from .desktops import get_desktop
-
-_DARK = {
-    "bg": "rgba(28, 29, 34, 0.96)",
-    "tile": "rgba(255, 255, 255, 0.05)",
-    "tile_hover": "rgba(255, 255, 255, 0.09)",
-    "border": "rgba(255, 255, 255, 0.10)",
-    "text": "#f2f2f5",
-    "dim": "rgba(255, 255, 255, 0.45)",
-    "dim2": "rgba(255, 255, 255, 0.33)",
-    "accent": "#5b8cff",
-    "accent_soft": "rgba(91, 140, 255, 0.16)",
-    "field": "rgba(255, 255, 255, 0.07)",
-    "field_hover": "rgba(255, 255, 255, 0.10)",
-    "backdrop": "rgba(0, 0, 0, 0.35)",
-    "badge_text_fg": "#9ec5ff",
-    "badge_text_bg": "rgba(91, 140, 255, 0.20)",
-    "badge_img_fg": "#ffcf8f",
-    "badge_img_bg": "rgba(255, 170, 80, 0.20)",
-    "danger": "#ff6b6b",
-}
-
-_LIGHT = {
-    "bg": "rgba(250, 250, 252, 0.97)",
-    "tile": "rgba(0, 0, 0, 0.035)",
-    "tile_hover": "rgba(0, 0, 0, 0.07)",
-    "border": "rgba(0, 0, 0, 0.12)",
-    "text": "#1c1d22",
-    "dim": "rgba(0, 0, 0, 0.5)",
-    "dim2": "rgba(0, 0, 0, 0.4)",
-    "accent": "#3a6ff0",
-    "accent_soft": "rgba(58, 111, 240, 0.13)",
-    "field": "rgba(0, 0, 0, 0.05)",
-    "field_hover": "rgba(0, 0, 0, 0.08)",
-    "backdrop": "rgba(0, 0, 0, 0.18)",
-    "badge_text_fg": "#1e4fcf",
-    "badge_text_bg": "rgba(58, 111, 240, 0.14)",
-    "badge_img_fg": "#9a5b00",
-    "badge_img_bg": "rgba(255, 170, 80, 0.22)",
-    "danger": "#d23b3b",
-}
-
 
 def is_dark() -> bool:
     """The desktop's dark/light state."""
@@ -133,6 +93,14 @@ def _palette(dark: bool) -> dict:
         c["badge_img_fg"] = _rgb(warning)
         c["badge_img_bg"] = _rgba(warning, 0.20)
     return c
+
+
+def _badge_css() -> str:
+    """One rule per clip type, from the colors shared with the Mac app."""
+    return "\n".join(
+        f".badge-{key} {{ color: {fg}; background-color: "
+        f"rgba({r}, {g}, {b}, {a:.2f}); }}"
+        for key, (fg, (r, g, b, a)) in BADGES.items())
 
 
 def build_css(dark: bool | None = None) -> str:
@@ -279,14 +247,7 @@ popover.filter-popover .action-label {{ color: {c['text']}; font-size: 13px; }}
 .badge {{ font-size: 9.5px; font-weight: bold; border-radius: 6px; padding: 1px 6px; }}
 /* Per-type colors mirror the macOS palette; mid-tones stay legible on both
    the dark and light tile backgrounds. */
-.badge-text {{ color: #3b6fe8; background-color: rgba(59, 111, 232, 0.18); }}
-.badge-image {{ color: #16a0a0; background-color: rgba(22, 160, 160, 0.18); }}
-.badge-video {{ color: #e84b7c; background-color: rgba(232, 75, 124, 0.18); }}
-.badge-audio {{ color: #a065c0; background-color: rgba(155, 89, 182, 0.20); }}
-.badge-pdf {{ color: #e0524b; background-color: rgba(224, 82, 75, 0.18); }}
-.badge-sheet {{ color: #2bb673; background-color: rgba(43, 182, 115, 0.18); }}
-.badge-archive {{ color: #b07b3b; background-color: rgba(176, 123, 59, 0.20); }}
-.badge-file {{ color: #e8843b; background-color: rgba(232, 132, 59, 0.18); }}
+{_badge_css()}
 .pin-marker {{ color: #ffd24a; font-size: 11px; margin-left: 2px; }}
 
 .tile-action {{

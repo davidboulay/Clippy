@@ -48,5 +48,10 @@ def record(entry_id: int, bundle_id: str) -> None:
         pass
 
 
+def apps() -> set:
+    """The bundle identifiers of every app that clips came from."""
+    return set(_data().values())
+
+
 def get(entry_id: int):
     return _data().get(str(entry_id))

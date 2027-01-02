@@ -56,7 +56,8 @@ from AppKit import (
 )
 from Foundation import NSMakePoint, NSMakeRect, NSMakeSize, NSObject, NSTimer
 
-from . import clip_types, clipboard, config, mac_source, settings, sound, storage
+from . import clip_types, clipboard, config, mac_source, mac_style as ui, settings, sound, storage
+from . import brand
 from . import tabs as mac_tabs   # the shared custom-tabs store (was mac_tabs)
 
 # Carbon hot-key event constants.
@@ -110,17 +111,19 @@ def _visual_material():
 # -- tile rendering (mirrors clippy/panel.py's Tile) ----------------------
 _PAD = 16.0                 # outer padding inside the panel
 _GAP = 12.0                 # gap between tiles
-_TILE_PAD = 10.0            # inner padding within a tile
+_TILE_PAD = 13.0            # inner padding within a tile
 _NS_CENTER = 1              # NSTextAlignmentCenter
 _NS_LEFT = 0                # NSTextAlignmentLeft
-_TAB_H = 26.0               # tab-bar row height
+_TAB_H = 26.0               # a tab, a pill
+_ROW_H = 32.0               # tab group and search field
 # Tile size — portrait, matching the Linux panel's ratio (230x250).
 _TILE_W = 230.0
 _TILE_H = 250.0
-_PANEL_H = 330.0
-_HEADER_H = 24.0           # thin tile header row (type badge + actions), Linux-like
+_HINT_H = 28.0              # the row of shortcut hints at the bottom
+_TOP_H = 54.0               # logo, tabs, search and pills
+_PANEL_H = 356.0
+_HEADER_H = 32.0           # tile header row (type badge + actions)
 _SCROLLER_H = 13.0         # reserved strip for the always-visible horizontal bar
-_TAB_REGION = 220.0        # left cluster width for the tabs (search fills the rest)
 
 
 def _color_from_hex(hexstr, alpha=1.0):
@@ -146,33 +149,7 @@ _SHEET_MIMES = clip_types.SHEET_MIMES
 _entry_type_key = clip_types.type_key
 
 
-def _is_dark():
-    """True when the panel is drawn in Dark Mode. The panel rebuilds its tiles
-    on every appearance flip (ClippyEffectView), so reading this at build time
-    is enough."""
-    try:
-        from AppKit import NSApp
-        ap = NSApp.effectiveAppearance()
-        best = ap.bestMatchFromAppearancesWithNames_(["NSAppearanceNameAqua",
-                                                      "NSAppearanceNameDarkAqua"])
-        return str(best) == "NSAppearanceNameDarkAqua"
-    except Exception:
-        return False
-
-
-def _key_color(key):
-    return {
-        # deep blue on light; a lighter blue in Dark Mode, where the deep one
-        # all but disappears on the dark card
-        "text": _color_from_hex("#7AA7FF" if _is_dark() else "#1E40AF"),
-        "image": NSColor.systemTealColor(),
-        "video": NSColor.systemPinkColor(),
-        "audio": NSColor.systemPurpleColor(),
-        "pdf": NSColor.systemRedColor(),
-        "sheet": NSColor.systemGreenColor(),
-        "archive": NSColor.systemBrownColor(),
-        "file": NSColor.systemOrangeColor(),
-    }.get(key, NSColor.systemOrangeColor())
+_is_dark = ui.is_dark
 
 
 # Bucket key -> SF Symbol (the macOS-local rendering of clip_types' icons).
@@ -189,11 +166,23 @@ _KEY_SYMBOL = {
 
 
 def _category(entry):
-    """(label, NSColor, SF-symbol name) for a history entry — granular for
-    files. Label/bucket come from the shared classifier; colour + symbol are
-    the macOS-local rendering of the bucket."""
+    """(label, bucket key, SF-symbol name) for a history entry — granular for
+    files. Label and bucket come from the shared classifier."""
     label, key, _icon = clip_types.category(entry)
-    return label, _key_color(key), _KEY_SYMBOL[key]
+    return label, key, _KEY_SYMBOL[key]
+
+
+# The pills next to the search field, as on Linux. "Files" covers every bucket
+# without a pill of its own; the menu button beside them has each type.
+_PILLS = ((None, "All"), ("text", "Text"), ("image", "Images"),
+          ("video", "Videos"), ("pdf", "PDFs"), ("files", "Files"))
+
+
+def _matches_type(entry, want):
+    key = _entry_type_key(entry)
+    if want == "files":
+        return key not in ("text", "image", "video", "pdf")
+    return key == want
 
 
 # Type filter menu: keys/labels/order from the shared classifier, SF symbols
@@ -564,77 +553,94 @@ def _text_dialog(title, default):
 def _make_tile(entry):
     w, h = _TILE_W, _TILE_H
     tile = TileView.alloc().initWithFrame_(NSMakeRect(0, 0, w, h))
-    tile.setWantsLayer_(True)              # card fill/corner set in TileView.updateLayer
 
-    badge_txt, badge_col, symbol = _category(entry)
+    label, key, symbol = _category(entry)
+    fg, tint = ui.badge_colors(key)
     hh = _HEADER_H
-    hy = h - hh                            # header row sits at the top of the tile
+    hy = h - hh - 2                        # header row sits at the top of the tile
+    mid = hy + hh / 2
 
-    # Thin header: a small colored dot + the type label (in its category color),
-    # a RICH tag, the source-app icon, then pin / delete — no filled band.
-    dot = _ColorBox.alloc().initWithColor_radius_frame_(
-        badge_col, 3.5, NSMakeRect(12, hy + (hh - 7) / 2, 7, 7))
-    tile.addSubview_(dot)
+    # delete + pin, flush right; shown on hover or selection, as on Linux.
+    # A pinned clip keeps its star.
+    def action(name, x, col):
+        b = NSButton.alloc().initWithFrame_(NSMakeRect(x, mid - 11, 22, 22))
+        b.setBordered_(False)
+        b.setTitle_("")
+        b.setImage_(ui.symbol(name, 12, col).image())
+        b.setContentTintColor_(col)
+        b.setTag_(entry.id)
+        tile.addSubview_(b)
+        return b
 
-    # delete + pin, flush right (tinted, readable on the light header)
-    act_col = NSColor.secondaryLabelColor()
-    del_btn = _action_button("✕", 12, act_col)
-    del_btn.setFrame_(NSMakeRect(w - 24, hy + (hh - 20) / 2, 20, 20))
-    del_btn.setTag_(entry.id)
-    tile.addSubview_(del_btn)
-    tile._del_btn = del_btn
+    dim = ui.color("dim")
+    tile._del_btn = action("xmark", w - 30, dim)
+    tile._del_btn.setToolTip_("Delete")
+    tile._pin_btn = action("star.fill" if entry.pinned else "star", w - 53,
+                           ui.parse(brand.PIN) if entry.pinned else dim)
+    tile._pin_btn.setToolTip_("Pin, or add to a tab")
+    tile._pinned = bool(entry.pinned)
 
-    pin_btn = _action_button("★" if entry.pinned else "☆", 13,
-                             badge_col if entry.pinned else act_col)
-    pin_btn.setFrame_(NSMakeRect(w - 44, hy + (hh - 20) / 2, 20, 20))
-    pin_btn.setTag_(entry.id)
-    tile.addSubview_(pin_btn)
-    tile._pin_btn = pin_btn
-
-    right = w - 44
+    right = w - 58
     src_img = _app_icon(mac_source.get(entry.id))
     if src_img is not None:
-        siv = NSImageView.alloc().initWithFrame_(
-            NSMakeRect(right - 18, hy + (hh - 15) / 2, 15, 15))
+        siv = NSImageView.alloc().initWithFrame_(NSMakeRect(right - 16, mid - 8, 16, 16))
         siv.setImage_(src_img)
         siv.setImageScaling_(NSImageScaleProportionallyUpOrDown)
         tile.addSubview_(siv)
+        tile._src_icon = siv
         right -= 22
 
-    if entry.has_formatting:
-        rich = _attr_label("RICH", 8, NSColor.secondaryLabelColor(), bold=True, tracking=0.5)
-        rich.setFrame_(NSMakeRect(right - 30, hy + (hh - 12) / 2, 30, 12))
+    # type badge: icon and label on a tint of the type's color
+    lbl = ui.text(label, 9.5, fg, ui.SEMIBOLD)
+    lw, lh = lbl.frame().size.width, lbl.frame().size.height
+    bw = min(lw + 27, right - 12 - 4)
+    badge = ui.box(NSMakeRect(12, mid - 9.5, bw, 19), fill=lambda: tint, radius=6.0)
+    ic = ui.symbol(symbol, 11, fg)
+    ic.setFrameOrigin_(NSMakePoint(6, 4))
+    badge.addSubview_(ic)
+    lbl.setFrame_(NSMakeRect(20, (19 - lh) / 2, bw - 24, lh))
+    badge.addSubview_(lbl)
+    tile.addSubview_(badge)
+
+    if entry.has_formatting and right - (12 + bw) > 40:
+        rich = ui.text("RICH", 8.5, ui.color("dim"), ui.SEMIBOLD)
+        rich.setFrameOrigin_(NSMakePoint(12 + bw + 7, mid - rich.frame().size.height / 2))
+        rich.setToolTip_("Copied with its formatting")
         tile.addSubview_(rich)
-        right -= 34
 
-    lbl = _attr_label(badge_txt, 10, badge_col, bold=True, tracking=0.7)
-    lbl.setFrame_(NSMakeRect(26, hy + (hh - 14) / 2, max(30.0, right - 26 - 4), 14))
-    tile.addSubview_(lbl)
-
-    # hairline under the header, dividing it from the preview
-    rule = _ColorBox.alloc().initWithColor_radius_frame_(
-        NSColor.separatorColor(), 0, NSMakeRect(0, hy - 0.5, w, 0.5))
-    tile.addSubview_(rule)
-
-    # footer: the file name for files/images (the preview hides it otherwise),
-    # else relative time + size/chars.
-    if entry.is_file or entry.is_image:
-        fname = (entry.file_label if entry.is_file and entry.filename
-                 else entry.filename or os.path.basename(entry.image_path or "")
-                 or "file")
-        footer = _label(fname, 10, NSColor.secondaryLabelColor())
+    # footer: the file name when the clip has one (the preview hides it
+    # otherwise), else relative time + size/chars.
+    fname = entry.file_label if entry.is_file and entry.filename else entry.filename
+    if (entry.is_file or entry.is_image) and fname:
+        footer = _label(fname, 10.5, ui.color("dim"))
         from AppKit import NSLineBreakByTruncatingMiddle
         footer.setLineBreakMode_(NSLineBreakByTruncatingMiddle)  # keep the extension
     else:
-        footer = _label(_meta_text(entry), 10, NSColor.secondaryLabelColor())
-    footer.setFrame_(NSMakeRect(_TILE_PAD + 2, _TILE_PAD - 2, w - 2 * _TILE_PAD - 2, 14))
+        footer = _label(_meta_text(entry), 10.5, ui.color("dim"))
+    footer.setFrame_(NSMakeRect(_TILE_PAD, 9, w - 2 * _TILE_PAD + 2, 15))
     tile.addSubview_(footer)
 
-    # content preview — fills between the footer and the thin header
-    crect = NSMakeRect(_TILE_PAD, _TILE_PAD + 18,
-                       w - 2 * _TILE_PAD, h - hh - 22 - _TILE_PAD)
+    # content preview — fills between the footer and the header
+    crect = NSMakeRect(_TILE_PAD, 32, w - 2 * _TILE_PAD, hy - 32 - 4)
     tile.addSubview_(_build_preview(entry, crect))
+    tile.showActions()
     return tile
+
+def _picture(img, rect):
+    """An image fitted into rect, with rounded corners on the image itself."""
+    iw, ih = img.size().width or 1.0, img.size().height or 1.0
+    k = min(rect.size.width / iw, rect.size.height / ih)
+    w, h = max(1.0, iw * k), max(1.0, ih * k)
+    iv = NSImageView.alloc().initWithFrame_(NSMakeRect(
+        rect.origin.x + (rect.size.width - w) / 2,
+        rect.origin.y + (rect.size.height - h) / 2, w, h))
+    iv.setImage_(img)
+    iv.setImageScaling_(NSImageScaleProportionallyUpOrDown)
+    iv.setWantsLayer_(True)
+    iv.layer().setCornerRadius_(min(8.0, w / 4, h / 4))
+    iv.layer().setMasksToBounds_(True)
+    return iv
+
 
 def _build_preview(entry, rect):
     path = entry.image_path
@@ -646,10 +652,7 @@ def _build_preview(entry, rect):
         img = (_thumbnail_image(path, int(_TILE_W * 2))
                or NSImage.alloc().initWithContentsOfFile_(path))
         if img is not None and img.isValid():
-            iv = NSImageView.alloc().initWithFrame_(rect)
-            iv.setImage_(img)
-            iv.setImageScaling_(NSImageScaleProportionallyUpOrDown)
-            return iv
+            return _picture(img, rect)
         if entry.is_image:
             return _centered(rect, [("[image unavailable]", 12,
                                           NSColor.secondaryLabelColor())])
@@ -661,10 +664,7 @@ def _build_preview(entry, rect):
         if cache.exists():
             img = _thumbnail_image(str(cache), int(_TILE_W * 2))
             if img is not None and img.isValid():
-                iv = NSImageView.alloc().initWithFrame_(rect)
-                iv.setImage_(img)
-                iv.setImageScaling_(NSImageScaleProportionallyUpOrDown)
-                return iv
+                return _picture(img, rect)
         else:
             import mimetypes
             qext = ("." + ext) if ext else (mimetypes.guess_extension(mime) or "")
@@ -678,11 +678,14 @@ def _build_preview(entry, rect):
                                 (name or "file", 11, NSColor.labelColor())])
     # text snippet — larger, more readable
     tf = NSTextField.wrappingLabelWithString_((entry.text or "").strip()[:800])
-    tf.setFont_(NSFont.systemFontOfSize_(14))
-    tf.setTextColor_(NSColor.labelColor())
+    tf.setFont_(ui.font(13))
+    tf.setTextColor_(ui.color("text"))
     tf.setFrame_(rect)
-    tf.setLineBreakMode_(NSLineBreakByTruncatingTail)
-    tf.setMaximumNumberOfLines_(8)
+    # wrap, with … at the end of the last line that fits (a truncating line
+    # break mode would keep everything on one line)
+    tf.setLineBreakMode_(0)
+    tf.cell().setTruncatesLastVisibleLine_(True)
+    tf.setMaximumNumberOfLines_(10)
     return tf
 
 def _centered(rect, rows):
@@ -724,7 +727,7 @@ class ClippyScroller(NSScroller):
         inset = NSMakeRect(rect.origin.x + 1, rect.origin.y + 4,
                            rect.size.width - 2, max(3.0, rect.size.height - 8))
         r = inset.size.height / 2.0
-        NSColor.controlAccentColor().colorWithAlphaComponent_(0.7).set()
+        ui.color("dim2").set()
         NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(inset, r, r).fill()
 
 
@@ -826,70 +829,92 @@ def parse_shortcut(spec):
 
 
 # -- a clickable tile card ------------------------------------------------
-class _ColorBox(NSView):
-    """A layer-backed rectangle whose fill re-resolves on dark/light switches.
-    AppKit calls updateLayer in the correct appearance context, so a dynamic
-    NSColor (separatorColor, systemTealColor, …) recolors automatically; a fixed
-    brand color (from hex) stays put, as intended."""
-
-    def initWithColor_radius_frame_(self, color, radius, frame):  # noqa: N802
-        self = objc.super(_ColorBox, self).initWithFrame_(frame)
-        if self is None:
-            return None
-        self._ns = color
-        self.setWantsLayer_(True)
-        if radius:
-            self.layer().setCornerRadius_(radius)
-        return self
-
-    def wantsUpdateLayer(self):          # noqa: N802
-        return True
-
-    def updateLayer(self):               # noqa: N802
-        self.layer().setBackgroundColor_(self._ns.CGColor())
-
-
-def _tile_border(tile, selected):
-    """Accent ring on the selected card; a faint hairline on the others so each
-    card keeps a clear edge (especially in Dark Mode)."""
-    lay = tile.layer()
-    if lay is None:
-        return
-    if selected:
-        lay.setBorderWidth_(2.5)
-        lay.setBorderColor_(NSColor.controlAccentColor().CGColor())
-    else:
-        lay.setBorderWidth_(1.0)
-        edge = (NSColor.colorWithWhite_alpha_(1.0, 0.12) if _is_dark()
-                else NSColor.colorWithWhite_alpha_(0.0, 0.08))
-        lay.setBorderColor_(edge.CGColor())
+def _build_hints():
+    """The row of shortcuts at the bottom: keycaps and what they do."""
+    row = ui.Flipped.alloc().initWithFrame_(NSMakeRect(0, 0, 10, 18))
+    x = 0.0
+    for keys, what in ((("←", "→"), "move"), (("↩",), "copy"),
+                       (("⌘", "1…9"), "copy item 1 to 9"), (("⌘", "P"), "pin"),
+                       (("⌘", "⌫"), "delete"), ((), "right-click for plain text"),
+                       (("esc",), "close")):
+        for key in keys:
+            lbl = ui.text(key, 10, NSColor.secondaryLabelColor(), ui.MEDIUM)
+            lw, lh = lbl.frame().size.width, lbl.frame().size.height
+            w = max(18.0, lw + 8)
+            cap = ui.box(NSMakeRect(x, 1, w, 16), fill=lambda: ui.color("field"),
+                         edge=lambda: ui.color("border"), radius=5.0)
+            lbl.setFrameOrigin_(NSMakePoint((w - lw) / 2, (16 - lh) / 2))
+            cap.addSubview_(lbl)
+            row.addSubview_(cap)
+            x += w + 4
+        lbl = ui.text(what, 11, NSColor.secondaryLabelColor())
+        lbl.setFrameOrigin_(NSMakePoint(x, (18 - lbl.frame().size.height) / 2))
+        row.addSubview_(lbl)
+        x += lbl.frame().size.width + 14
+    row.setFrameSize_(NSMakeSize(x - 14, 18))
+    return row
 
 
-class TileView(NSView):
+class TileView(ui.Box):
     """One history entry's card. The whole card is a single click target
     (subviews don't intercept); clicking loads the entry onto the clipboard."""
 
-    def wantsUpdateLayer(self):          # noqa: N802
-        return True
+    def initWithFrame_(self, frame):
+        self = objc.super(TileView, self).initWithFrame_(frame)
+        if self is not None:
+            self._selected = self._hover = self._pinned = False
+            self._pin_btn = self._del_btn = self._src_icon = None
+            self._radius = 14.0
+        return self
 
-    def updateLayer(self):               # noqa: N802 — re-resolves the card fill in
-        lay = self.layer()               # the *current* appearance (fixes dark/light)
-        lay.setCornerRadius_(12.0)
-        lay.setMasksToBounds_(True)
-        if _is_dark():
-            # a lifted surface over the panel's blur, so cards stand apart
-            # from the background instead of melting into it
-            fill = NSColor.colorWithWhite_alpha_(1.0, 0.085)
+    def isFlipped(self):                 # noqa: N802
+        return False
+
+    def updateLayer(self):               # noqa: N802
+        if self._selected:
+            self._fill, self._edge = (lambda: ui.color("accent_soft"),
+                                      lambda: ui.color("accent"))
         else:
-            fill = NSColor.controlBackgroundColor().colorWithAlphaComponent_(0.92)
-        lay.setBackgroundColor_(fill.CGColor())
-        _tile_border(self, getattr(self, "_selected", False))
+            self._fill, self._edge = (_card_fill_hover if self._hover else _card_fill,
+                                      lambda: ui.color("border"))
+        objc.super(TileView, self).updateLayer()
+        self.layer().setBorderWidth_(2.0 if self._selected else 1.0)
+
+    def showActions(self):               # noqa: N802
+        on = self._selected or self._hover
+        if self._del_btn is not None:
+            self._del_btn.setHidden_(not on)
+            self._pin_btn.setHidden_(not (on or self._pinned))
+        if self._src_icon is not None:       # in the corner until the buttons need it
+            f = self._src_icon.frame()
+            x = self.frame().size.width - (74 if on or self._pinned else 28)
+            self._src_icon.setFrameOrigin_(NSMakePoint(x, f.origin.y))
+
+    def updateTrackingAreas(self):       # noqa: N802
+        objc.super(TileView, self).updateTrackingAreas()
+        for ta in list(self.trackingAreas()):
+            self.removeTrackingArea_(ta)
+        from AppKit import NSTrackingArea
+        # entered/exited, always active, limited to the visible part
+        self.addTrackingArea_(
+            NSTrackingArea.alloc().initWithRect_options_owner_userInfo_(
+                self.bounds(), 0x01 | 0x80 | 0x200, self, None))
+
+    def mouseEntered_(self, _event):     # noqa: N802
+        self._hover = True
+        self.showActions()
+        self.setNeedsDisplay_(True)
+
+    def mouseExited_(self, _event):      # noqa: N802
+        self._hover = False
+        self.showActions()
+        self.setNeedsDisplay_(True)
 
     def hitTest_(self, point):          # noqa: N802 — collapse hits to the card,
         hit = objc.super(TileView, self).hitTest_(point)   # except the action buttons
         if hit is None:
             return None
-        if hit is getattr(self, "_pin_btn", None) or hit is getattr(self, "_del_btn", None):
+        if hit is self._pin_btn or hit is self._del_btn:
             return hit
         return self
 
@@ -898,6 +923,16 @@ class TileView(NSView):
         eid = getattr(self, "_entry_id", None)
         if ctrl is not None and eid is not None:
             ctrl.selectEntry_(eid)
+
+
+def _card_fill():
+    # Light cards are white over the tinted bar: 3.5 % black, as on Linux,
+    # disappears over a blurred wallpaper.
+    return ui.color("tile", 0.07) if _is_dark() else ui.parse("rgba(255, 255, 255, 0.72)")
+
+
+def _card_fill_hover():
+    return ui.color("tile", 0.12) if _is_dark() else ui.parse("rgba(255, 255, 255, 0.95)")
 
 
 # -- the panel window -----------------------------------------------------
@@ -1021,78 +1056,79 @@ class PanelController(NSObject):
         panel.setContentView_(ve)
 
         full_w = 800.0
-        sh = 28.0
-        row_y = _PANEL_H - _PAD - sh
-        # Top row (Linux-like): logo + tabs on the LEFT, a wide search filling the
-        # middle, the type-filter + settings cog on the RIGHT.
+        # Rounded top corners and the brand tint over the blur,
+        # so text stays readable on any wallpaper.
+        ve.setWantsLayer_(True)
+        ve.layer().setCornerRadius_(18.0)
+        ve.layer().setCornerCurve_("continuous")
+        ve.layer().setMaskedCorners_(4 | 8)        # the two top corners
+        ve.layer().setMasksToBounds_(True)
+        wash = ui.Wash.alloc().initWithFrame_(NSMakeRect(0, 0, full_w, _PANEL_H))
+        wash._alpha = 0.78
+        ve.addSubview_(wash)
+        shade = ui.box(NSMakeRect(0, -2, full_w, _PANEL_H + 2),
+                       edge=lambda: ui.color("border"), radius=18.0, corners=4 | 8)
+        shade.setAutoresizingMask_(2 | 16)
+        ve.addSubview_(shade)
 
-        # Clippy logo, far left.
-        logo = NSImageView.alloc().initWithFrame_(
-            NSMakeRect(_PAD, row_y + (sh - 18) / 2, 18, 18))
+        # Top row, in the Linux order: logo and name, tabs, search, type pills,
+        # settings, count. _layout_header() places them for the real width.
+        logo = NSImageView.alloc().initWithFrame_(NSMakeRect(0, 0, 20, 20))
         limg = _app_logo()
         if limg is not None:
             logo.setImage_(limg)
             logo.setImageScaling_(NSImageScaleProportionallyUpOrDown)
-        logo.setAutoresizingMask_(8)
-        ve.addSubview_(logo)
+        name = ui.text("Clippy", 16, NSColor.labelColor(), ui.SEMIBOLD)
+        tabbar = ui.box(NSMakeRect(0, 0, 10, _ROW_H), fill=lambda: ui.color("field"),
+                        edge=lambda: ui.color("border"), radius=10.0)
+        pills = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, 10, _TAB_H))
 
-        # Tab cluster — left-aligned in a fixed-width region; built by _build_tabbar.
-        tab_x = _PAD + 18 + 10
-        tabbar = NSView.alloc().initWithFrame_(
-            NSMakeRect(tab_x, row_y + (sh - _TAB_H) / 2, _TAB_REGION, _TAB_H))
-        tabbar.setAutoresizingMask_(8)         # pinned top-left, fixed
-        ve.addSubview_(tabbar)
-        self._tabbar = tabbar
+        def icon_button(action, tip):
+            b = NSButton.alloc().initWithFrame_(NSMakeRect(0, 0, 28, 28))
+            b.setBordered_(False)
+            b.setTitle_("")
+            b.setTarget_(self)
+            b.setAction_(action)
+            b.setToolTip_(tip)
+            return b
 
-        # Settings cog — top-right.
-        cog = NSButton.alloc().initWithFrame_(
-            NSMakeRect(full_w - _PAD - 22, row_y + (sh - 22) / 2, 22, 22))
-        cog.setBordered_(False)
-        cog.setTitle_("")
-        try:
-            gear = NSImage.imageWithSystemSymbolName_accessibilityDescription_(
-                "gearshape", None)
-            if gear is not None:
-                gear.setTemplate_(True)
-                cog.setImage_(gear)
-                cog.setContentTintColor_(NSColor.secondaryLabelColor())
-        except Exception:
-            cog.setTitle_("⚙")
-        cog.setTarget_(self)
-        cog.setAction_(b"openSettings:")
-        cog.setAutoresizingMask_(1 | 8)        # pinned top-right
-        ve.addSubview_(cog)
+        cog = icon_button(b"openSettings:", "Settings")
+        cog.setImage_(ui.symbol("gearshape.fill", 15, NSColor.secondaryLabelColor()).image())
+        cog.setContentTintColor_(NSColor.secondaryLabelColor())
+        fbtn = icon_button(b"showTypeFilter:", "Filter")
+        count = ui.text("", 12, NSColor.secondaryLabelColor())
 
-        # Type-filter button — just left of the cog.
-        fbtn = NSButton.alloc().initWithFrame_(
-            NSMakeRect(full_w - _PAD - 22 - 6 - 26, row_y + (sh - 26) / 2, 26, 26))
-        fbtn.setBordered_(False)
-        fbtn.setTitle_("")
-        fbtn.setTarget_(self)
-        fbtn.setAction_(b"showTypeFilter:")
-        fbtn.setAutoresizingMask_(1 | 8)       # pinned top-right
-        ve.addSubview_(fbtn)
-        self._filter_btn = fbtn
-        self._update_filter_btn()
-
-        # Wide search — fills the gap between the tab cluster and the filter btn.
-        search_x = tab_x + _TAB_REGION + 12
-        search_w = (full_w - _PAD - 22 - 6 - 26 - 10) - search_x
-        search = NSSearchField.alloc().initWithFrame_(
-            NSMakeRect(search_x, row_y, search_w, sh))
-        search.setFont_(NSFont.systemFontOfSize_(13))
-        search.setFocusRingType_(1)            # NSFocusRingTypeNone: no thick blue frame
+        field = ui.box(NSMakeRect(0, 0, 200, _ROW_H), fill=lambda: ui.color("field"),
+                       edge=lambda: ui.color("accent"), radius=10.0)
+        search = NSSearchField.alloc().initWithFrame_(NSMakeRect(28, 7, 166, 22))
+        search.setFont_(ui.font(13))
+        search.setFocusRingType_(1)            # none: the box around it is the frame
+        # its own magnifier sits too low without a bezel
+        search.cell().setSearchButtonCell_(None)
+        glass = ui.symbol("magnifyingglass", 14, NSColor.secondaryLabelColor())
+        glass.setFrameOrigin_(NSMakePoint(10, 9))
+        field.addSubview_(glass)
+        search.setBezeled_(False)
+        search.setBordered_(False)
+        search.setDrawsBackground_(False)
+        search.setPlaceholderString_("Search")
         search.setDelegate_(self)
-        search.setAutoresizingMask_(2 | 8)     # width-flexible, pinned to top
-        ve.addSubview_(search)
+        search.setAutoresizingMask_(2)
+        field.addSubview_(search)
+
+        for v in (logo, name, tabbar, field, pills, fbtn, cog, count):
+            ve.addSubview_(v)
+        self._head = {"logo": logo, "name": name, "field": field, "pills": pills,
+                      "cog": cog, "count": count}
+        self._tabbar = tabbar
+        self._filter_btn = fbtn
 
         # Horizontal scroll of tiles below the top row, populated by reload().
         # Full-width (x=0): the tile strip runs flush to both screen edges — no
         # side margin band masking the first/last tile. Pulled close to the
         # bottom edge; the scrollbar is always visible (legacy style reserves the
         # scroller strip *inside* this frame, just above the bottom edge).
-        scroll_h = row_y - 6 - 6
-        sframe = NSMakeRect(0, 6, full_w, scroll_h)
+        sframe = NSMakeRect(0, _HINT_H, full_w, _PANEL_H - _TOP_H - _HINT_H)
         scroll = NSScrollView.alloc().initWithFrame_(sframe)
         scroll.setHasHorizontalScroller_(True)
         scroll.setHasVerticalScroller_(False)
@@ -1118,12 +1154,17 @@ class PanelController(NSObject):
             NSMakeRect(0, 0, sframe.size.width, sframe.size.height))
         scroll.setDocumentView_(doc)
         ve.addSubview_(scroll)
+        hints = _build_hints()
+        hints.setFrameOrigin_(NSMakePoint((full_w - hints.frame().size.width) / 2, 6))
+        hints.setAutoresizingMask_(1 | 4)      # stays centered
+        ve.addSubview_(hints)
 
         panel.setDelegate_(self)   # for cancelOperation_ (Esc) routing
         self._panel = panel
         self._search = search
         self._scroll = scroll
         self._doc = doc
+        self._update_filter_btn()
         self._build_tabbar()
 
     def handleAppearanceChange(self):
@@ -1133,6 +1174,7 @@ class PanelController(NSObject):
         try:
             if self._panel is not None and self._panel.isVisible():
                 self._build_tabbar()
+                self._update_filter_btn()
                 self.reload()
         except Exception:
             pass
@@ -1149,11 +1191,14 @@ class PanelController(NSObject):
         vis_h = self._scroll.contentView().bounds().size.height
         vis_w = self._scroll.frame().size.width
         entries = self._entries_for_tab()
+        self._update_count(len(entries))
         if not entries:
-            if self._type_filter is not None:
+            if self._type_filter == "files":
+                empty = "No files here."
+            elif self._type_filter is not None:
                 tlabel = next((l for k, l, _s in _TYPE_FILTERS
                                if k == self._type_filter), "that type")
-                empty = f"No {tlabel.lower()} clips here."
+                empty = f"No {tlabel if tlabel.isupper() else tlabel.lower()} clips here."
             elif self._query:
                 empty = "No matches."
             elif self._tab == "pinned":
@@ -1168,7 +1213,7 @@ class PanelController(NSObject):
             self._doc.addSubview_(msg)
             return
         th = _TILE_H
-        y = 2.0                       # sit close to the bottom edge (just above the bar)
+        y = max(2.0, vis_h - th - 3)  # the spare room goes between tiles and scroller
         # Small lead-in *inside* the scroll content (not a fixed margin), so the
         # first tile isn't glued to the screen edge at rest but still scrolls all
         # the way to the edge — nothing masks it. A matching trailing gap falls
@@ -1210,6 +1255,7 @@ class PanelController(NSObject):
         y = area.origin.y                        # flush to the bottom edge
         self._panel.setFrame_display_(NSMakeRect(x, y, width, height), True)
         self._panel.contentView().setFrame_(NSMakeRect(0, 0, width, height))
+        self._layout_header()
 
     @staticmethod
     def _screen_under_cursor():
@@ -1239,6 +1285,7 @@ class PanelController(NSObject):
         self._query = ""
         self._search.setStringValue_("")
         self._position()
+        self._update_filter_btn()   # dark/light may have changed while closed
         self._build_tabbar()        # re-center for the actual (full-screen) width
         # Snappy reopen: only rebuild tiles when the history actually changed.
         if not self._tiles or self._history_sig() != self._last_sig:
@@ -1315,8 +1362,10 @@ class PanelController(NSObject):
         idx = max(0, min(int(idx), len(self._tiles) - 1))
         self._sel = idx
         for i, t in enumerate(self._tiles):
-            t._selected = (i == idx)
-            _tile_border(t, t._selected)
+            if t._selected != (i == idx):
+                t._selected = (i == idx)
+                t.showActions()
+                t.setNeedsDisplay_(True)
         try:
             t = self._tiles[idx]
             t.scrollRectToVisible_(t.bounds())
@@ -1356,7 +1405,7 @@ class PanelController(NSObject):
                             or ql in (e.filename or "").lower()]
                 ents.sort(key=lambda e: e.created_at, reverse=True)
             if tf is not None:
-                ents = [e for e in ents if _entry_type_key(e) == tf]
+                ents = [e for e in ents if _matches_type(e, tf)]
             return ents[:config.DISPLAY_LIMIT]
         except Exception as exc:
             _log(f"entries_for_tab failed: {exc}")
@@ -1364,27 +1413,84 @@ class PanelController(NSObject):
 
     # -- type filter -----------------------------------------------------
     def _update_filter_btn(self):
-        btn = self._filter_btn
-        if btn is None:
-            return
+        """The pills, and the menu button for the types without one. The button
+        lights up only when the filter in use has no pill."""
+        box = self._head["pills"]
+        for v in list(box.subviews()):
+            v.removeFromSuperview()
+        x = 0.0
+        for i, (key, label) in enumerate(_PILLS):
+            on = key == self._type_filter
+            b = ui.flat_button(label, 12, ui.color("text" if on else "dim"),
+                               ui.MEDIUM, self, b"pillPicked:")
+            b.setTag_(i)
+            w = b.frame().size.width + 14
+            b.setFrame_(NSMakeRect(x, 0, w, _TAB_H))
+            ui.paint(b, ui.color("accent_soft") if on else None,
+                     ui.color("accent" if on else "border"), _TAB_H / 2)
+            box.addSubview_(b)
+            x += w + 6
+        box.setFrameSize_(NSMakeSize(x - 6, _TAB_H))
         tf = self._type_filter
-        sym = "line.3.horizontal.decrease.circle"
-        tint = NSColor.secondaryLabelColor()
-        if tf is not None:
-            sym = next((s for k, _l, s in _TYPE_FILTERS if k == tf), sym + ".fill")
-            tint = NSColor.controlAccentColor()
+        other = tf is not None and tf not in [k for k, _l in _PILLS]
+        sym, label = next(((s, l) for k, l, s in _TYPE_FILTERS if k == tf and other),
+                          ("line.3.horizontal.decrease.circle", "every type"))
+        tint = (NSColor.controlAccentColor() if other
+                else NSColor.secondaryLabelColor())
+        self._filter_btn.setImage_(ui.symbol(sym, 15, tint).image())
+        self._filter_btn.setContentTintColor_(tint)
+        self._filter_btn.setToolTip_("Filter: " + label)
+
+    def pillPicked_(self, sender):
+        self._type_filter = _PILLS[int(sender.tag())][0]
+        self._update_filter_btn()
+        self._layout_header()
+        self.reload()
+
+    def _update_count(self, shown):
         try:
-            img = NSImage.imageWithSystemSymbolName_accessibilityDescription_(sym, None)
-            if img is not None:
-                img.setTemplate_(True)
-                btn.setImage_(img)
-                btn.setContentTintColor_(tint)
-            else:
-                btn.setTitle_("⌄")
+            total = storage.count()
         except Exception:
-            btn.setTitle_("⌄")
-        label = next((l for k, l, _s in _TYPE_FILTERS if k == tf), "All types")
-        btn.setToolTip_("Filter: " + (label if tf is not None else "All types"))
+            total = shown
+        lbl = self._head["count"]
+        lbl.setStringValue_(f"showing {shown} of {total}")
+        lbl.sizeToFit()
+        self._layout_header()
+
+    def _layout_header(self):
+        """Place the top row. The search field takes what is left; on a narrow
+        screen the count goes first, then the pills (the menu has them all)."""
+        h = self._head
+        width = self._panel.contentView().frame().size.width
+        mid = _PANEL_H - 12 - _ROW_H / 2
+
+        def put(v, x, w=None):
+            f = v.frame().size
+            v.setFrame_(NSMakeRect(x, mid - f.height / 2, w or f.width, f.height))
+            return x + (w or f.width)
+
+        x = put(h["logo"], 18)
+        x = put(h["name"], x + 8)
+        left = put(self._tabbar, x + 12) + 10
+        cw, pw = h["count"].frame().size.width, h["pills"].frame().size.width
+        room = width - 18 - 28 - 28 - left - 10
+        show_count = room - cw - 10 - pw - 10 >= 220
+        show_pills = room - pw - 10 >= 220
+        h["count"].setHidden_(not show_count)
+        h["pills"].setHidden_(not show_pills)
+        r = width - 18
+        if show_count:
+            r -= cw
+            put(h["count"], r)
+            r -= 10
+        r -= 28
+        put(h["cog"], r)
+        r -= 28
+        put(self._filter_btn, r)
+        if show_pills:
+            r -= pw + 6
+            put(h["pills"], r)
+        put(h["field"], left, max(80.0, r - 10 - left))
 
     def showTypeFilter_(self, sender):
         menu = NSMenu.alloc().init()
@@ -1430,48 +1536,34 @@ class PanelController(NSObject):
                 ("pinned", "★ Pinned", NSColor.labelColor())]
         for t in mac_tabs.tabs():
             rows.append((t["name"], "● " + t["name"], _color_from_hex(t.get("color"))))
-        # Build the buttons, then lay them out LEFT-aligned (logo sits to the left).
-        btns = []
+        x = 3.0
         for tab_id, label, color in rows:
             tag = len(self._tabids)
             self._tabids.append(tab_id)
             b = self._tab_button(label, color, self._tab == tab_id, tag)
             if tab_id not in ("recent", "pinned"):
                 b.setMenu_(self._tab_mgmt_menu(tab_id))   # right-click to manage
-            btns.append(b)
-        plus = NSButton.alloc().initWithFrame_(NSMakeRect(0, 0, 26, _TAB_H))
-        plus.setBordered_(False)
-        plus.setFont_(NSFont.boldSystemFontOfSize_(16))
-        plus.setTitle_("+")
-        plus.setTarget_(self)
-        plus.setAction_(b"createTab:")
-        gap = 6.0
-        widths = [b.frame().size.width + 16 for b in btns] + [24.0]
-        x = 0.0
-        for b, w in zip(btns + [plus], widths):
-            b.setFrame_(NSMakeRect(x, 0, w, _TAB_H))
+            w = b.frame().size.width + 18
+            b.setFrame_(NSMakeRect(x, 3, w, _TAB_H))
             self._tabbar.addSubview_(b)
-            x += w + gap
+            x += w + 2
+        plus = ui.flat_button("+", 15, ui.color("dim"), ui.MEDIUM, self, b"createTab:")
+        plus.setToolTip_("New tab")
+        plus.setFrame_(NSMakeRect(x, 3, 30, _TAB_H))
+        self._tabbar.addSubview_(plus)
+        self._tabbar.setFrameSize_(NSMakeSize(x + 30 + 3, _ROW_H))
+        self._layout_header()
 
     def _tab_button(self, label, color, active, tag):
-        from AppKit import NSFontAttributeName, NSForegroundColorAttributeName
-        from Foundation import NSAttributedString
-        font = (NSFont.boldSystemFontOfSize_(12) if active
-                else NSFont.systemFontOfSize_(12))
-        col = color if active else color.colorWithAlphaComponent_(0.5)
-        b = NSButton.alloc().initWithFrame_(NSMakeRect(0, 0, 10, _TAB_H))
-        b.setBordered_(False)
-        b.setAttributedTitle_(NSAttributedString.alloc().initWithString_attributes_(
-            label, {NSForegroundColorAttributeName: col, NSFontAttributeName: font}))
+        """One segment of the tab group; the active one is filled."""
+        custom = label.startswith("●")
+        col = (color if custom and active
+               else color.colorWithAlphaComponent_(0.7) if custom
+               else ui.color("text" if active else "dim"))
+        b = ui.flat_button(label, 12.5, col, ui.MEDIUM, self, b"selectTab:")
         b.setTag_(tag)
-        b.setTarget_(self)
-        b.setAction_(b"selectTab:")
-        b.sizeToFit()
-        if active:                              # subtle pill behind the active tab
-            b.setWantsLayer_(True)
-            b.layer().setBackgroundColor_(
-                NSColor.labelColor().colorWithAlphaComponent_(0.10).CGColor())
-            b.layer().setCornerRadius_(_TAB_H / 2.0 - 2.0)
+        if active:
+            ui.paint(b, ui.color("accent_soft"), None, 8.0)
         return b
 
     def selectTab_(self, sender):

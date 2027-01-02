@@ -14,7 +14,7 @@ import os
 import threading
 
 from . import config, settings, sync
-from .capture import capture_current
+from .mac_capture import handle_copy
 
 _LOGIN_LABEL = "io.github.davidboulay.Clippy"
 _LOGIN_PLIST = os.path.expanduser(f"~/Library/LaunchAgents/{_LOGIN_LABEL}.plist")
@@ -247,6 +247,8 @@ def run() -> int:
             timer.stop()
             try:
                 from .mac_panel import CarbonHotKey, PanelController, parse_shortcut
+                from .mac_style import apply_theme
+                apply_theme()
                 self._panel_ctrl = PanelController.alloc().init()
 
                 def _open_settings():
@@ -449,20 +451,16 @@ def run() -> int:
 
     def on_change():
         try:
-            src = _frontmost_bundle_id()   # the app the user copied from
-            eid = capture_current()
-            if eid:
-                if src:
-                    try:
-                        from . import mac_source
-                        mac_source.record(eid, src)
-                    except Exception:
-                        pass
-                engine.broadcast_id(eid)
-        except Exception:
-            pass
+            # the app in front is the one the user copied from
+            handle_copy(_frontmost_bundle_id(), engine.broadcast_id)
+        except Exception as exc:
+            from .mac_panel import _log
+            _log(f"copy not stored: {type(exc).__name__}: {exc}")
 
-    capture_current()
+    try:
+        handle_copy(None)          # what is on the clipboard at launch: kept, not sent
+    except Exception:
+        pass
     from . import clipboard
     clipboard.start_watch(on_change)
     run._waker = _install_wake_observer(engine)   # keep a strong ref

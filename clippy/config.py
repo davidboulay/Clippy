@@ -63,6 +63,10 @@ PROJECT_ROOT = PACKAGE_ROOT.parent
 # Icon ships inside the package so it resolves under any install layout
 # (source tree, .deb, Flatpak, AppImage).
 BUNDLED_ICON = PACKAGE_ROOT / "icons" / "clippy.png"
+if not BUNDLED_ICON.exists() and os.environ.get("RESOURCEPATH"):
+    # The packaged Mac app runs this module from a zip, which has no icon files;
+    # py2app puts a copy in the app's Resources folder (setup_py2app.py).
+    BUNDLED_ICON = Path(os.environ["RESOURCEPATH"]) / "clippy.png"
 # macOS menubar template icon (black + alpha; macOS tints it for light/dark).
 MAC_MENUBAR_ICON = PACKAGE_ROOT / "icons" / "clippy-menubar.png"
 

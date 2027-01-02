@@ -26,6 +26,12 @@ _FILE_URL = "public.file-url"
 _URL = "public.url"
 _FILENAMES = "NSFilenamesPboardType"
 
+# Marks an app puts next to a copy that clipboard managers should leave alone
+# (nspasteboard.org): a password, or something that is only passing through.
+_SECRET = frozenset(("org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType",
+                     "de.petermaurer.TransientPasteboardType", "com.agilebits.onepassword"))
+_REMOTE = "com.apple.is-remote-clipboard"     # Universal Clipboard
+
 
 class MacBackend:
     def __init__(self):
@@ -65,6 +71,20 @@ class MacBackend:
         if _HTML in types:
             out.append("text/html")
         return out
+
+    def _marks(self) -> set:
+        """Every type on the pasteboard, including those of its items."""
+        found = {str(t) for t in (self._pb.types() or [])}
+        for item in (self._pb.pasteboardItems() or []):
+            found.update(str(t) for t in (item.types() or []))
+        return found
+
+    def is_secret(self) -> bool:
+        """The app that made this copy asked clipboard managers not to keep it."""
+        return not _SECRET.isdisjoint(self._marks())
+
+    def is_remote(self) -> bool:
+        return _REMOTE in self._marks()
 
     def pick_image_type(self, types: List[str]) -> Optional[str]:
         return "image/png" if "image/png" in types else None
