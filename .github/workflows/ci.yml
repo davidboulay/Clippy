@@ -36,6 +36,9 @@ jobs:
       - name: Mac URL-only clipboard captured as text
         run: PYTHONPATH=. python scripts/mac_url_text_test.py
 
+      - name: Mac secret copies and excluded apps
+        run: PYTHONPATH=. python scripts/mac_excluded_apps_test.py
+
       - name: Capture staging guard
         run: PYTHONPATH=. python scripts/capture_staging_test.py
 

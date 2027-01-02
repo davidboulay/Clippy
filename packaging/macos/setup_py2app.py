@@ -30,9 +30,10 @@ OPTIONS = {
                  "QuickLookThumbnailing", "spake2"],
     "includes": ["_cffi_backend", "async_timeout", "AppKit", "Foundation", "objc",
                  "hkdf"],
-    # Copy the menubar template icons into Contents/Resources (packages alone
+    # Copy the logo and the menubar template icons into Contents/Resources (packages alone
     # doesn't reliably bundle package data files).
     "resources": [
+        os.path.join(REPO, "clippy", "icons", "clippy.png"),
         os.path.join(REPO, "clippy", "icons", "clippy-menubar.png"),
         os.path.join(REPO, "clippy", "icons", "clippy-menubar@2x.png"),
     ],

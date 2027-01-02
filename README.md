@@ -33,9 +33,13 @@ Shortcuts app talks to Clippy on your local network. Tap the back of the iPhone
 to send or get a clip, or let every copy go across by itself. See
 [iOS sync](#ios-sync-iphone-and-ipad).
 
-<img src="docs/screenshot-panel.jpg" width="49%" alt="Clippy on KDE Plasma with a warm brown colour scheme: the panel along the bottom of the screen, with tabs, a search field, type filters and tiles for text, images and a PDF"> <img src="docs/screenshot-panel-kde-2.jpg" width="49%" alt="The same Clippy panel on KDE Plasma after a change to a dark teal colour scheme: the panel now uses the teal colours">
+<img src="docs/screenshot-panel.jpg" width="49%" alt="Clippy on KDE Plasma with a warm brown color scheme: the panel along the bottom of the screen, with tabs, a search field, type filters and tiles for text, images and a PDF"> <img src="docs/screenshot-panel-kde-2.jpg" width="49%" alt="The same Clippy panel on KDE Plasma after a change to a dark teal color scheme: the panel now uses the teal colors">
 
-<sub>**Linux, KDE Plasma** — the same panel under two colour schemes. Clippy takes its colours from your desktop (KDE Plasma, COSMIC, Hyprland/Omarchy) and changes with it. Tabs, search, type filters, and the keyboard hints along the bottom.</sub>
+<sub>**Linux, KDE Plasma** — the same panel under two color schemes. Clippy takes its colors from your desktop (KDE Plasma, COSMIC, Hyprland/Omarchy) and changes with it. Tabs, search, type filters, and the keyboard hints along the bottom.</sub>
+
+<img src="docs/overview-linux.jpg" width="49%" alt="Clippy on Linux with example clips: the panel in dark and light, and the settings pages General, Desktop sync, History and About"> <img src="docs/overview-macos.jpg" width="49%" alt="Clippy on macOS with example clips: the panel in dark and light, and the settings pages General, Device sync, History and About">
+
+<sub>**Linux (left) and macOS (right)** — the panel in dark and light, and the settings. Click a picture to see it full size.</sub>
 
 ## Features
 
@@ -49,19 +53,24 @@ The same panel and history engine run on both platforms:
   **keyboard navigation** and quick-select.
 - **Tabs** — *Recent*, *★ Pinned*, and your own **colored, named custom tabs**;
   pin a clip and choose which tab it lands in.
-- **Type filter** — one click to show only text, images, or files, with
-  per-type colored badges (Linux; macOS filters each type separately).
+- **Type filter** — one click to show only text, images, videos, PDFs or files,
+  with per-type colored badges. On macOS, a menu next to the filters also has
+  audio, spreadsheets and archives.
 - **Plain vs. rich paste** — strip formatting, or keep it when the source had it.
   Right-click a tile to copy as plain text.
 - **Keeps the clipboard** (Linux) — closing the app you copied from no longer
   empties the clipboard: Clippy puts the clip back, the way Klipper does on
   Plasma, on any Wayland desktop. Clips a password manager marks as sensitive
   are never put back. Toggle in Settings.
+- **Passwords and excluded apps** — copies a password manager marks as secret are
+  not kept and not synced. You can also exclude any app: don't save its copies,
+  or save them but never sync them (*Settings → History*).
 - **History retention** — keep for *1 day / 1 week / 1 month / 1 year / forever*,
   with automatic pruning, plus a manual *Clear history*.
 - **Live updates** — an open panel refreshes as new clips arrive, including ones
   pushed from a synced peer.
-- **Follows the OS light/dark theme** automatically.
+- **Follows the OS light/dark theme** automatically, or always stays dark or
+  light: *Settings → General → Theme*.
 - **Encrypted LAN sync** (opt-in) — share the clipboard across paired devices:
   text, images, and **any file**, with previews and a size cap you control.
 - **iOS sync** (Linux, opt-in) — send text and images between your iPhone or
@@ -69,6 +78,7 @@ The same panel and history engine run on both platforms:
   in both directions.
 - **Settings in one window** — General, History, Desktop sync, iOS sync and
   About pages, with fixes (like a firewall that blocks sync) offered as a button.
+  On macOS: General, History, Device sync and About.
 - **Local-only storage** — SQLite + files under your data dir; nothing leaves
   your machine unless you pair devices for sync.
 - **Diagnosable** — `clippy types` shows what the clipboard is actually offering
@@ -84,7 +94,8 @@ Each platform integrates natively:
   desktop's light/dark mode *and* its palette.
 - **macOS:** a menubar paperclip, **QuickLook** thumbnails, and the **icon of the
   app each clip came from** on every tile (a Wayland security boundary makes that
-  last one macOS-only — see [Limitations](#limitations)).
+  last one macOS-only — see [Limitations](#limitations)). It looks like the Linux
+  app, with your Mac's accent color and native controls.
 
 <img src="docs/screenshot-settings.png" width="660" alt="Clippy settings on Linux: a sidebar with General, History, Desktop sync, iOS sync and About, and grouped settings on the right">
 
@@ -238,7 +249,11 @@ The build is **ad-hoc signed** (no Apple Developer ID), so the first launch need
 **right-click → Open** once (or `xattr -dr com.apple.quarantine /Applications/Clippy.app`).
 See [`packaging/macos/README.md`](packaging/macos/README.md).
 
-**Updating:** open **Settings → Check for updates**. When a newer release exists
+<img src="docs/screenshot-macos.jpg" width="100%" alt="A Mac desktop with the Clippy panel open along the bottom and example clips: text, a chart, a photo, a link, a PDF invoice and a video, each with the icon of the app it came from">
+
+<sub>The panel on macOS, with example clips.</sub>
+
+**Updating:** open **Settings → About → Check for updates**. When a newer release exists
 the button becomes **Download \<version\>** — clicking it downloads the new
 `.dmg`, swaps the app in place, and relaunches automatically (no manual
 re-download or drag). A Linux `.deb` or Arch install updates the same way from *Settings → About →
@@ -250,7 +265,8 @@ dialog and restarts Clippy. A source checkout shows the command to run instead.
 <img src="docs/screenshot-panel-strip.jpg" width="100%" alt="The Clippy panel with example clips: tabs on the left, the search field, type filters All, Text, Images, Videos, PDFs and Files, a counter reading 1–7 of 20, tiles for text, an image and a PDF, and a slim scrollbar under the tiles">
 
 The counter at the top right shows which tiles are on screen out of the tiles in
-the panel ("1–7 of 20"), and the filters next to the search field narrow the
+the panel ("1–7 of 20"; on macOS, how many clips are shown out of your whole
+history), and the filters next to the search field narrow the
 panel to text, images, videos, PDFs or other files. Point at a tile to pin it
 (☆) or delete it (×). Clippy asks before it deletes a clip: Return deletes,
 Esc cancels.
@@ -581,9 +597,9 @@ Two things are worth knowing before reading the output:
   lacks layer-shell. The panel appears on the active output.
 - **Rich text pastes as plain text off cosmic-comp.** A restored clip has to
   offer `text/html` and plain text at once, and `wl-copy` carries one type per
-  invocation — so on Hyprland and friends Clippy serves the plain flavour, which
+  invocation — so on Hyprland and friends Clippy serves the plain flavor, which
   pastes everywhere. XWayland apps still get both. On COSMIC, where the
-  multi-flavour X11 owner *is* the Wayland selection, formatting is preserved.
+  multi-flavor X11 owner *is* the Wayland selection, formatting is preserved.
   Lifting this needs a Wayland-backend twin of the `x11clip` helper.
 - **Source-app icons are macOS-only.** macOS records the frontmost app at copy
   time and shows its icon on each tile. Wayland deliberately denies apps any way

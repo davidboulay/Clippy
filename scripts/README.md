@@ -26,6 +26,7 @@ they are safe anywhere and run on every PR.
 | `firewall_hint_test.py` | the inbound-sync firewall hint fires only when a live firewall really is dropping the sync port — and never opens anything itself |
 | `desktops_test.py` | per-desktop shortcut round-trips (Omarchy Lua block, plain-Hyprland `source =`) leave the user's config otherwise untouched; Omarchy `colors.toml` parsing, incl. `#rrggbb` values vs. TOML comments |
 | `excluded_apps_test.py` | which app a clip came from (systemd unit names, helper processes), excluded-app rules, a dictation tool's put-back left alone, "Save, but don't sync" clips never synced, secret copies skipped |
+| `mac_excluded_apps_test.py` | the same rules in the Mac app: copies marked as secret and ignored apps never stored, "Save, but don't sync" clips never synced, iPhone copies not blamed on the app in front |
 | `iphone_mdns_restart_test.py` | the iPhone bridge starts mDNS over when this computer's address changes (home Wi-Fi → iPhone hotspot) |
 | `netwatch_test.py` | a change of our own network (wake, dock, Wi-Fi) refreshes the mDNS names at once and only once; containers and VPNs don't; the timer still works without netlink |
 | `clean_stop_test.py` | SIGTERM ends the GTK loop every time, also when it comes before the loop runs, so the cleanup happens; needs GTK and a display for the real part |

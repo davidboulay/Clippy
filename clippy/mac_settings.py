@@ -1,7 +1,8 @@
 """macOS Settings window (PyObjC / AppKit).
 
-A compact native window: version, update check + auto-update, device pairing,
-and Start-at-login. Opened from the menubar "Settings…" item. UI work that
+Same structure as the Linux settings: a sidebar (General, History, Device sync,
+About) and pages of cards. Opened from the menubar "Settings…" item and the
+panel's gear. UI work that
 starts on a worker thread is marshalled back to the main thread.
 
 Untested on Linux CI — validated on a Mac.
@@ -10,19 +11,29 @@ from __future__ import annotations
 
 import threading
 
-from . import config, settings, sound, updates
+from . import config, exclusions, settings, sound, updates
+
+_W, _H, _SIDE = 720.0, 520.0, 190.0     # window and sidebar
+_PAD = 28.0                            # around a page
+_PAGES = (("general", "General", "gearshape.fill"),
+          ("history", "History", "clock"),
+          ("sync", "Device sync", "arrow.triangle.2.circlepath"),
+          ("about", "About", "info.circle"))
+_THEMES = (("system", "Follow system"), ("dark", "Dark"), ("light", "Light"))
 
 try:
     import objc
     from AppKit import (
-        NSApp, NSButton, NSButtonTypeSwitch, NSBezelStyleRounded, NSColor,
+        NSApp, NSButton, NSBezelStyleRounded, NSColor,
         NSImage, NSImageScaleProportionallyUpOrDown, NSImageView,
         NSMakeRect, NSMakeSize, NSPopover, NSPopUpButton, NSTextField,
         NSTrackingArea, NSView, NSViewController, NSWindow,
         NSWindowStyleMaskClosable, NSWindowStyleMaskMiniaturizable,
-        NSWindowStyleMaskTitled, NSBackingStoreBuffered, NSFont,
+        NSWindowStyleMaskTitled, NSBackingStoreBuffered, NSFont, NSScrollView,
+        NSSwitch, NSVisualEffectView, NSWindowStyleMaskFullSizeContentView,
     )
     from Foundation import NSObject, NSTimer
+    from . import mac_style as ui
     _HAVE_APPKIT = True
 except Exception:  # pragma: no cover
     _HAVE_APPKIT = False
@@ -30,25 +41,122 @@ except Exception:  # pragma: no cover
     NSView = object
 
 
-def _label(text, x, y, w, h, bold=False, size=13):
-    f = NSTextField.alloc().initWithFrame_(NSMakeRect(x, y, w, h))
-    f.setStringValue_(text)
-    f.setBezeled_(False)
-    f.setDrawsBackground_(False)
-    f.setEditable_(False)
-    f.setSelectable_(False)
-    f.setFont_(NSFont.boldSystemFontOfSize_(size) if bold
-               else NSFont.systemFontOfSize_(size))
-    return f
-
-
-def _button(title, x, y, w, h, target, action):
-    b = NSButton.alloc().initWithFrame_(NSMakeRect(x, y, w, h))
+def _button(title, target, action, small=False):
+    """A standard push button, sized to its title."""
+    b = NSButton.alloc().initWithFrame_(NSMakeRect(0, 0, 80, 28))
     b.setTitle_(title)
     b.setBezelStyle_(NSBezelStyleRounded)
+    if small:
+        b.setControlSize_(1)
+        b.setFont_(ui.font(11))
     b.setTarget_(target)
     b.setAction_(action)
+    b.sizeToFit()
     return b
+
+
+def _switch(on, target, action):
+    s = NSSwitch.alloc().initWithFrame_(NSMakeRect(0, 0, 40, 24))
+    s.setState_(1 if on else 0)
+    s.setTarget_(target)
+    s.setAction_(action)
+    s.sizeToFit()
+    return s
+
+
+def _popup(titles, index, target, action):
+    p = NSPopUpButton.alloc().initWithFrame_pullsDown_(NSMakeRect(0, 0, 150, 26), False)
+    for t in titles:
+        p.addItemWithTitle_(t)
+    if index is not None:
+        p.selectItemAtIndex_(index)
+    p.setTarget_(target)
+    p.setAction_(action)
+    p.sizeToFit()
+    return p
+
+
+class _Page:
+    """Stacks a title, headings and cards from the top of a flipped view."""
+
+    def __init__(self, title):
+        self.w = _W - _SIDE
+        self.view = ui.Flipped.alloc().initWithFrame_(NSMakeRect(0, 0, self.w, _H))
+        self.y = _PAD + 6
+        self._put(ui.text(title, 22, NSColor.labelColor(), ui.SEMIBOLD), _PAD, 12)
+
+    def _put(self, view, x, after):
+        view.setFrameOrigin_((x, self.y))
+        self.view.addSubview_(view)
+        self.y += view.frame().size.height + after
+
+    def heading(self, title, marker=None):
+        self.y += 12
+        lbl = ui.text(title, 13, NSColor.labelColor(), ui.SEMIBOLD)
+        if marker is not None:
+            marker.setFrameOrigin_((_PAD + 4 + lbl.frame().size.width + 6, self.y))
+            self.view.addSubview_(marker)
+        self._put(lbl, _PAD + 4, 8)
+
+    def card(self, rows):
+        box = _card(self.w - 2 * _PAD, rows)
+        self._put(box, _PAD, 6)
+        return box
+
+    def fit(self):
+        self.view.setFrameSize_((self.w, max(_H, self.y + _PAD)))
+
+
+def _row(label, desc=None, *controls):
+    """One row of a card. ``desc`` is a string, or a label kept by the caller
+    because its text changes."""
+    return (label, desc, controls)
+
+
+def _desc(text=""):
+    return ui.text(text, 11.5, NSColor.secondaryLabelColor())
+
+
+def _card(width, rows):
+    """A rounded card: label and description on the left, controls on the right,
+    a hairline between rows."""
+    box = ui.box(NSMakeRect(0, 0, width, 10), fill=_card_fill,
+                 edge=lambda: ui.color("border"), radius=12.0)
+    y = 0.0
+    for i, (label, desc, controls) in enumerate(rows):
+        if i:
+            box.addSubview_(ui.box(NSMakeRect(16, y, width - 32, 1),
+                                   fill=lambda: ui.color("border")))
+        h = 58.0 if desc is not None else 46.0
+        x = width - 16
+        for c in reversed(controls):
+            size = c.frame().size
+            x -= size.width
+            c.setFrameOrigin_((x, y + (h - size.height) / 2))
+            box.addSubview_(c)
+            x -= 8
+        room = max(40.0, x - 16)
+        if not hasattr(label, "setFrameOrigin_"):
+            label = ui.text(label, 13, NSColor.labelColor())
+        lh = label.frame().size.height
+        if desc is not None:
+            if isinstance(desc, str):
+                desc = _desc(desc)
+            dh = desc.frame().size.height
+            top = y + (h - lh - 2 - dh) / 2
+            desc.setFrame_(NSMakeRect(16, top + lh + 2, room, dh))
+            box.addSubview_(desc)
+        else:
+            top = y + (h - lh) / 2
+        label.setFrame_(NSMakeRect(16, top, min(room, label.frame().size.width), lh))
+        box.addSubview_(label)
+        y += h
+    box.setFrameSize_((width, y))
+    return box
+
+
+def _card_fill():
+    return ui.color("tile") if ui.is_dark() else NSColor.whiteColor()
 
 
 class HelpMarker(NSView):
@@ -139,14 +247,37 @@ def _alert_icon(symbol, color=None):
         return None
 
 
-def _checkbox(title, x, y, w, h, on, target, action):
-    c = NSButton.alloc().initWithFrame_(NSMakeRect(x, y, w, h))
-    c.setButtonType_(NSButtonTypeSwitch)
-    c.setTitle_(title)
-    c.setState_(1 if on else 0)
-    c.setTarget_(target)
-    c.setAction_(action)
-    return c
+class NavRow(NSView):
+    """One entry of the sidebar: icon and name, tinted when its page is open."""
+
+    def set_up(self, title, symbol, ctrl, key):
+        self._ctrl, self._key = ctrl, key
+        self._back = ui.box(self.bounds(), fill=lambda: ui.color("accent_soft"), radius=8.0)
+        self.addSubview_(self._back)
+        self._icon = ui.symbol(symbol, 16, NSColor.secondaryLabelColor())
+        self._icon.setFrameOrigin_((10, 8))
+        self.addSubview_(self._icon)
+        lbl = ui.text(title, 13, NSColor.labelColor(), ui.MEDIUM)
+        lbl.setFrameOrigin_((36, (32 - lbl.frame().size.height) / 2))
+        self.addSubview_(lbl)
+        self.setAccessibilityElement_(True)
+        self.setAccessibilityRole_("AXButton")
+        self.setAccessibilityLabel_(title)
+
+    def set_active(self, on):
+        self._back.setHidden_(not on)
+        self._icon.setContentTintColor_(NSColor.controlAccentColor() if on
+                                        else NSColor.secondaryLabelColor())
+
+    def hitTest_(self, point):
+        return self if objc.super(NavRow, self).hitTest_(point) is not None else None
+
+    def mouseDown_(self, _event):
+        self._ctrl.select_page(self._key)
+
+    def accessibilityPerformPress(self):
+        self._ctrl.select_page(self._key)
+        return True
 
 
 # Keep created controllers (and their windows) alive — without a strong ref the
@@ -166,135 +297,249 @@ class SettingsController(NSObject):
         return self
 
     def _build(self):
-        W, H = 440, 650
         style = (NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
-                 | NSWindowStyleMaskMiniaturizable)
+                 | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskFullSizeContentView)
         win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
-            NSMakeRect(0, 0, W, H), style, NSBackingStoreBuffered, False)
+            NSMakeRect(0, 0, _W, _H), style, NSBackingStoreBuffered, False)
         win.setReleasedWhenClosed_(False)      # we keep the controller; don't free on close
         win.setDelegate_(self)                 # close on click-away (windowDidResignKey_)
         win.setTitle_("Clippy Settings")
+        win.setTitleVisibility_(1)             # hidden: the sidebar carries the name
+        win.setTitlebarAppearsTransparent_(True)
+        win.setMovableByWindowBackground_(True)
         win.center()
-        view = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, W, H))
-        win.setContentView_(view)
+        root = ui.Flipped.alloc().initWithFrame_(NSMakeRect(0, 0, _W, _H))
+        root.setWantsLayer_(True)
+        win.setContentView_(root)
+        root.addSubview_(ui.Wash.alloc().initWithFrame_(root.bounds()))
         self.window = win
 
-        y = H - 56
+        side = NSVisualEffectView.alloc().initWithFrame_(NSMakeRect(0, 0, _SIDE, _H))
+        side.setMaterial_(7)                   # NSVisualEffectMaterialSidebar
+        root.addSubview_(side)
+        nav = ui.Flipped.alloc().initWithFrame_(NSMakeRect(0, 0, _SIDE, _H))
+        side.addSubview_(nav)
+        root.addSubview_(ui.box(NSMakeRect(_SIDE, 0, 1, _H), fill=lambda: ui.color("border")))
+
+        y = 46.0                               # below the window's buttons
         icon = self._app_icon_image()
         if icon is not None:
-            iv = NSImageView.alloc().initWithFrame_(NSMakeRect(20, y, 44, 44))
+            iv = NSImageView.alloc().initWithFrame_(NSMakeRect(18, y, 22, 22))
             iv.setImage_(icon)
             iv.setImageScaling_(NSImageScaleProportionallyUpOrDown)
-            view.addSubview_(iv)
-        tx = 76 if icon is not None else 20
-        view.addSubview_(_label("Clippy", tx, y + 22, 200, 22, bold=True, size=16))
-        view.addSubview_(_label(f"Version {updates.current_version()}", tx, y, 300, 18, size=11))
-        y = H - 40   # keep the rest of the layout exactly where it was
+            nav.addSubview_(iv)
+        name = ui.text("Clippy", 15, NSColor.labelColor(), ui.SEMIBOLD)
+        name.setFrameOrigin_((47, y + (22 - name.frame().size.height) / 2))
+        nav.addSubview_(name)
+        y += 38
+        self._nav = {}
+        for i, (key, title, symbol) in enumerate(_PAGES):
+            row = NavRow.alloc().initWithFrame_(NSMakeRect(10, y, _SIDE - 20, 32))
+            row.set_up(title, symbol, self, key)
+            nav.addSubview_(row)
+            self._nav[key] = row
+            y += 36
 
-        y -= 64
+        self._scroll = NSScrollView.alloc().initWithFrame_(
+            NSMakeRect(_SIDE + 1, 0, _W - _SIDE - 1, _H))
+        self._scroll.setDrawsBackground_(False)
+        self._scroll.setHasVerticalScroller_(True)
+        self._scroll.setAutohidesScrollers_(True)
+        self._scroll.setAutomaticallyAdjustsContentInsets_(False)
+        root.addSubview_(self._scroll)
+
         self._update_res = None        # last UpdateResult (set by checkUpdates_)
-        self.update_btn = _button("Check for updates", 20, y, 180, 28,
-                                   self, b"checkUpdates:")
-        view.addSubview_(self.update_btn)
-        self.update_status = _label("", 210, y + 4, 210, 18, size=11)
-        view.addSubview_(self.update_status)
+        self._peers_sig = None
+        self._pages = {"general": self._general_page(), "history": self._history_page(),
+                       "sync": self._sync_page(), "about": self._about_page()}
+        self.select_page("general")
+        self.refreshPeers()
 
-        y -= 34
-        self.auto_cb = _checkbox("Automatically check for updates", 20, y, 360, 20,
-                                 bool(settings.get("auto_check_updates")),
-                                 self, b"toggleAuto:")
-        view.addSubview_(self.auto_cb)
+    def select_page(self, key):
+        for k, row in self._nav.items():
+            row.set_active(k == key)
+        self._scroll.setDocumentView_(self._pages[key].view)
 
-        y -= 26
-        self.stats_cb = _checkbox("Share anonymous usage stats", 20, y, 360, 20,
-                                  bool(settings.get("usage_stats")),
-                                  self, b"toggleStats:")
-        self.stats_cb.setToolTip_(
-            "Anonymous. It only shows me which features people use, so I "
-            "can improve Clippy. Never what you copy.")
-        view.addSubview_(self.stats_cb)
+    def _general_page(self):
+        p = _Page("General")
+        p.heading("Appearance")
+        cur = settings.get("theme_mode")
+        keys = [k for k, _l in _THEMES]
+        self.theme_choice = _popup([label for _k, label in _THEMES],
+                                   keys.index(cur) if cur in keys else 0,
+                                   self, b"themeChanged:")
+        p.card([_row("Theme", "Follow your Mac, or always use dark or light.",
+                     self.theme_choice)])
+        p.heading("Startup")
+        self.login_cb = _switch(bool(settings.get("start_at_login")), self, b"toggleLogin:")
+        p.card([_row("Open at login", None, self.login_cb)])
 
-        y -= 44
-        view.addSubview_(_label("Device sync", 20, y, 100, 20, bold=True, size=13))
-        view.addSubview_(_help_marker(
+        p.heading("Sound")
+        self.sound_cb = _switch(bool(settings.get("sound_on_copy")), self, b"toggleSound:")
+        self._sound_ids = [sid for sid, _ in sound.SOUND_CHOICES]
+        cur = settings.get("sound_choice")
+        if cur not in self._sound_ids:
+            cur = sound.DEFAULT_SOUND
+        self.sound_choice = _popup(
+            [label for _sid, label in sound.SOUND_CHOICES],
+            self._sound_ids.index(cur) if cur in self._sound_ids else None,
+            self, b"soundChoiceChanged:")
+        play = _button("Play", self, b"previewSound:")
+        p.card([_row("Sound on copy", "Play a short sound whenever you copy.", self.sound_cb),
+                _row("Copy sound", None, self.sound_choice, play)])
+        p.fit()
+        return p
+
+    def _history_page(self):
+        p = _Page("History")
+        self._ret_keys = [k for k, _l, _s in config.RETENTION_OPTIONS]
+        cur = settings.get("retention")
+        self.ret_choice = _popup(
+            [label for _k, label, _s in config.RETENTION_OPTIONS],
+            self._ret_keys.index(cur) if cur in self._ret_keys else None,
+            self, b"retentionChanged:")
+        self.clear_status = _desc("Pinned clips and clips in tabs are kept.")
+        p.y += 6
+        p.card([_row("Keep history for", "Older clips are removed. Pinned ones stay.",
+                     self.ret_choice),
+                _row("Clear history", self.clear_status,
+                     _button("Clear…", self, b"clearHistory:"))])
+
+        p.heading("Passwords")
+        self.secret_cb = _switch(bool(settings.get("skip_secret_copies")), self,
+                                 b"toggleSecret:")
+        p.card([_row("Skip copies marked as secret",
+                     "Password managers mark what they copy. Not kept, not synced.",
+                     self.secret_cb)])
+
+        p.heading("Excluded apps")
+        self._excluded = exclusions.load()
+        rows = []
+        for i, it in enumerate(self._excluded):
+            modes = [m for m, _l in exclusions.MODES]
+            mode = _popup([label for _m, label in exclusions.MODES], modes.index(it["mode"]),
+                          self, b"excludedModeChanged:")
+            remove = _button("Remove", self, b"removeExcluded:", small=True)
+            mode.setTag_(i)
+            remove.setTag_(i)
+            rows.append(_row(it["name"], None, mode, remove))
+        rows.append(_row("Exclude an app", "Its copies are not saved, or never leave this Mac.",
+                         _button("Add app…", self, b"addExcluded:")))
+        p.card(rows)
+        p.fit()
+        return p
+
+    def rebuildHistory_(self, _arg):
+        shown = self._scroll.documentView() is self._pages["history"].view
+        self._pages["history"] = self._history_page()
+        if shown:
+            self.select_page("history")
+
+    def _rebuild_soon(self):
+        # after the click is over: the button that was clicked goes away
+        self.performSelector_withObject_afterDelay_(b"rebuildHistory:", None, 0.0)
+
+    def toggleSecret_(self, sender):
+        settings.set_value("skip_secret_copies", bool(sender.state()))
+
+    def excludedModeChanged_(self, sender):
+        it = self._excluded[int(sender.tag())]
+        exclusions.set_rule(it["id"], it["name"],
+                            exclusions.MODES[int(sender.indexOfSelectedItem())][0])
+        self._rebuild_soon()
+
+    def removeExcluded_(self, sender):
+        it = self._excluded[int(sender.tag())]
+        exclusions.set_rule(it["id"], it["name"], None)
+        self._rebuild_soon()
+
+    def _apps_to_exclude(self):
+        """(bundle id, name) of the open apps and of those that clips came from."""
+        from AppKit import NSBundle, NSFileManager, NSWorkspace
+        from . import mac_source
+        ws = NSWorkspace.sharedWorkspace()
+        found = {}
+        for a in ws.runningApplications():
+            if a.activationPolicy() == 0 and a.bundleIdentifier():      # has a Dock icon
+                found[str(a.bundleIdentifier())] = str(a.localizedName())
+        for bid in mac_source.apps():
+            url = None if bid in found else ws.URLForApplicationWithBundleIdentifier_(bid)
+            if url is not None:
+                name = str(NSFileManager.defaultManager().displayNameAtPath_(url.path()))
+                found[bid] = name[:-4] if name.endswith(".app") else name
+        skip = {it["id"].lower() for it in exclusions.load()}
+        skip.add(str(NSBundle.mainBundle().bundleIdentifier() or "").lower())
+        return sorted(((b, n) for b, n in found.items() if b.lower() not in skip),
+                      key=lambda x: x[1].lower())
+
+    def addExcluded_(self, sender):
+        from AppKit import NSMenu, NSMenuItem
+        menu = NSMenu.alloc().init()
+        for bid, name in self._apps_to_exclude():
+            it = menu.addItemWithTitle_action_keyEquivalent_(name, b"excludePicked:", "")
+            it.setTarget_(self)
+            it.setRepresentedObject_(bid)
+        menu.addItem_(NSMenuItem.separatorItem())
+        it = menu.addItemWithTitle_action_keyEquivalent_("Choose another app…",
+                                                         b"excludeChoose:", "")
+        it.setTarget_(self)
+        menu.popUpMenuPositioningItem_atLocation_inView_(
+            None, (0, sender.bounds().size.height + 4), sender)
+
+    def excludePicked_(self, sender):
+        exclusions.set_rule(str(sender.representedObject()), str(sender.title()), "ignore")
+        self._rebuild_soon()
+
+    def excludeChoose_(self, _sender):
+        from AppKit import NSBundle, NSOpenPanel
+        from Foundation import NSURL
+        panel = NSOpenPanel.openPanel()
+        panel.setDirectoryURL_(NSURL.fileURLWithPath_("/Applications"))
+        panel.setAllowedFileTypes_(["app"])
+        panel.setPrompt_("Exclude")
+        if panel.runModal() != 1:
+            return
+        path = str(panel.URL().path())
+        bundle = NSBundle.bundleWithPath_(path)
+        bid = bundle.bundleIdentifier() if bundle is not None else None
+        if bid:
+            exclusions.set_rule(str(bid), path.rsplit("/", 1)[-1].removesuffix(".app"), "ignore")
+            self._rebuild_soon()
+
+    def _sync_page(self):
+        p = _Page("Device sync")
+        p.heading("Pair a device", _help_marker(
             "Not needed between two Apple devices on the same Apple ID — macOS "
             "Universal Clipboard (Continuity) already shares the clipboard.\n\n"
             "Device sync is handy when the devices use different Apple IDs "
             "(e.g. a work and a personal Mac), or between an Apple device and a "
-            "Linux PC — Clippy runs on both.",
-            106, y + 3))
-        y -= 28
-        view.addSubview_(_button("Show pairing code", 20, y, 180, 28,
-                                 self, b"showCode:"))
-        y -= 36
-        self.code_field = NSTextField.alloc().initWithFrame_(NSMakeRect(20, y, 150, 24))
-        self.code_field.setPlaceholderString_("Enter code")
-        view.addSubview_(self.code_field)
-        view.addSubview_(_button("Pair", 178, y - 2, 80, 28, self, b"pairNow:"))
-        y -= 24
-        self.pair_status = _label("", 20, y, 400, 16, size=11)
-        view.addSubview_(self.pair_status)
-        # Paired-devices list (name + status dot + Unpair), rebuilt by refreshPeers.
-        peers_h = 56
-        y -= peers_h + 4
-        self.peers_box = NSView.alloc().initWithFrame_(
-            NSMakeRect(18, y, W - 36, peers_h))
-        view.addSubview_(self.peers_box)
+            "Linux PC — Clippy runs on both.", 0, 0))
+        self.code_field = NSTextField.alloc().initWithFrame_(NSMakeRect(0, 0, 120, 24))
+        self.code_field.setPlaceholderString_("Code")
+        self.pair_status = _desc("Show a code here, or enter the other device's code.")
+        p.card([_row("Pairing code", self.pair_status, _button("Show code", self, b"showCode:")),
+                _row("Code from the other device", None, self.code_field,
+                     _button("Pair", self, b"pairNow:"))])
+        p.heading("Your devices")
+        self._peers_y = p.y
+        self.peers_box = None
+        p.fit()
+        return p
 
-        y -= 30
-        self.login_cb = _checkbox("Start Clippy at login", 20, y, 360, 20,
-                                  bool(settings.get("start_at_login")),
-                                  self, b"toggleLogin:")
-        view.addSubview_(self.login_cb)
-
-        # -- Sound -------------------------------------------------------
-        y -= 44
-        view.addSubview_(_label("Sound", 20, y, 200, 20, bold=True, size=13))
-        y -= 28
-        self.sound_cb = _checkbox("Play a sound on copy", 20, y, 360, 20,
-                                  bool(settings.get("sound_on_copy")),
-                                  self, b"toggleSound:")
-        view.addSubview_(self.sound_cb)
-        y -= 36
-        view.addSubview_(_label("Copy sound", 20, y + 2, 90, 20, size=12))
-        self._sound_ids = [sid for sid, _ in sound.SOUND_CHOICES]
-        self.sound_choice = NSPopUpButton.alloc().initWithFrame_pullsDown_(
-            NSMakeRect(110, y - 2, 160, 26), False)
-        for _sid, slabel in sound.SOUND_CHOICES:
-            self.sound_choice.addItemWithTitle_(slabel)
-        cur = settings.get("sound_choice")
-        if cur in self._sound_ids:
-            self.sound_choice.selectItemAtIndex_(self._sound_ids.index(cur))
-        elif sound.DEFAULT_SOUND in self._sound_ids:
-            self.sound_choice.selectItemAtIndex_(self._sound_ids.index(sound.DEFAULT_SOUND))
-        self.sound_choice.setTarget_(self)
-        self.sound_choice.setAction_(b"soundChoiceChanged:")
-        view.addSubview_(self.sound_choice)
-        view.addSubview_(_button("Preview", 280, y - 2, 90, 28, self, b"previewSound:"))
-
-        # -- History ------------------------------------------------------
-        y -= 46
-        view.addSubview_(_label("History", 20, y, 200, 20, bold=True, size=13))
-        y -= 30
-        view.addSubview_(_label("Keep history for", 20, y + 2, 120, 20, size=12))
-        self._ret_keys = [k for k, _l, _s in config.RETENTION_OPTIONS]
-        self.ret_choice = NSPopUpButton.alloc().initWithFrame_pullsDown_(
-            NSMakeRect(150, y - 2, 150, 26), False)
-        for _k, lbl, _s in config.RETENTION_OPTIONS:
-            self.ret_choice.addItemWithTitle_(lbl)
-        rk = settings.get("retention")
-        if rk in self._ret_keys:
-            self.ret_choice.selectItemAtIndex_(self._ret_keys.index(rk))
-        self.ret_choice.setTarget_(self)
-        self.ret_choice.setAction_(b"retentionChanged:")
-        view.addSubview_(self.ret_choice)
-        y -= 38
-        view.addSubview_(_button("Clear history now", 20, y, 180, 28,
-                                 self, b"clearHistory:"))
-        self.clear_status = _label("", 210, y + 4, 210, 18, size=11)
-        view.addSubview_(self.clear_status)
-
-        self.refreshPeers()
+    def _about_page(self):
+        p = _Page("About")
+        self.update_btn = _button("Check for updates", self, b"checkUpdates:")
+        self.update_status = _desc(f"Version {updates.current_version()}")
+        self.auto_cb = _switch(bool(settings.get("auto_check_updates")), self, b"toggleAuto:")
+        self.stats_cb = _switch(bool(settings.get("usage_stats")), self, b"toggleStats:")
+        p.y += 6
+        p.card([_row("Clippy", self.update_status, self.update_btn),
+                _row("Check for updates automatically", None, self.auto_cb)])
+        p.heading("Privacy")
+        p.card([_row("Share anonymous usage stats",
+                     "Which features people use. Never what you copy.", self.stats_cb)])
+        p.fit()
+        return p
 
     def _app_icon_image(self):
         """The Clippy logo: bundled PNG if present, else the app's own icon."""
@@ -370,68 +615,51 @@ class SettingsController(NSObject):
         self.pair_status.setStringValue_(text)
 
     def refreshPeers(self):
-        import time
         try:
             status = self.engine.status() if self.engine else {}
         except Exception:
             status = {}
         peers = status.get("peers", [])
         stale = status.get("stale", [])
-        box = self.peers_box
-        for v in list(box.subviews()):
-            v.removeFromSuperview()
-        bw = box.frame().size.width
-        bh = box.frame().size.height
-        if not peers and not stale:
-            box.addSubview_(_label("No paired devices yet.", 2, bh / 2 - 9,
-                                   bw - 4, 18, size=11))
+        # Rebuilt only when something changed, so a button isn't replaced under
+        # the pointer by the 2 s refresh.
+        sig = ([(str(p["id"]), p["name"], bool(p.get("online"))) for p in peers],
+               [(str(s["id"]), s["name"]) for s in stale])
+        if sig == self._peers_sig:
             return
-        rowh, gap = 26.0, 2.0
-        rows = ([("peer", p) for p in peers] + [("stale", s) for s in stale])[:2]
-        lc = status.get("last_check")
-        for i, (kind, p) in enumerate(rows):
-            ry = bh - (i + 1) * rowh - i * gap
-            # Coloured status bulb as its own label so only the dot is tinted:
-            # green = reachable now, grey = not, amber ⚠ = needs re-pair.
-            dot = _label("●" if kind == "peer" else "⚠", 2, ry + 3, 16, 18, size=12)
-            if kind == "stale":
-                dot.setTextColor_(NSColor.systemOrangeColor())
-            elif p.get("online"):
-                dot.setTextColor_(NSColor.systemGreenColor())
-            else:
-                dot.setTextColor_(NSColor.secondaryLabelColor())
-            box.addSubview_(dot)
-            if kind == "stale":
-                text = f"{p['name']} — re-pair required"
-            elif p.get("online"):
-                ago = int(time.time() - lc) if lc else None
-                text = p["name"] + (f"   ·  {ago}s ago" if ago is not None else "")
-            else:
-                text = p["name"] + "  ·  offline"
-            room = 116 if kind == "stale" else 204   # Unpair + Rename
-            lbl = _label(text, 20, ry + 3, bw - room, 18, size=12)
-            lbl.sizeToFit()
-            if lbl.frame().size.width > bw - room:
-                f = lbl.frame()
-                lbl.setFrame_(NSMakeRect(f.origin.x, f.origin.y, bw - room, f.size.height))
-            box.addSubview_(lbl)
-            btn_title = "Remove" if kind == "stale" else "Unpair"
-            bx = min(20 + lbl.frame().size.width + 10, bw - room + 28)
-            if kind == "peer":
-                rb = _button("Rename", bx, ry, 84, 26, self, b"renameClicked:")
-                rb.setFont_(NSFont.systemFontOfSize_(11))
-                rb.setIdentifier_(str(p["id"]))
-                own = p.get("device_name")
-                rb.setToolTip_((f"It calls itself “{own}”. " if own and own != p["name"] else "")
+        self._peers_sig = sig
+        if self.peers_box is not None:
+            self.peers_box.removeFromSuperview()
+
+        def small(title, action, pid):
+            b = _button(title, self, action, small=True)
+            b.setIdentifier_(str(pid))
+            return b
+
+        rows = []
+        for p in peers:
+            on = bool(p.get("online"))
+            state = _desc("● Online" if on else "● Offline")
+            if on:
+                state.setTextColor_(NSColor.systemGreenColor())
+            rename = small("Rename", b"renameClicked:", p["id"])
+            own = p.get("device_name")
+            rename.setToolTip_((f"It calls itself “{own}”. " if own and own != p["name"] else "")
                                + "Give it a name only this Mac sees.")
-                box.addSubview_(rb)
-                bx += 88
-            btn = _button(btn_title, bx, ry, 84, 26, self,
-                          b"removeStaleClicked:" if kind == "stale"
-                          else b"unpairClicked:")
-            btn.setFont_(NSFont.systemFontOfSize_(11))
-            btn.setIdentifier_(str(p["id"]))
-            box.addSubview_(btn)
+            rows.append(_row(p["name"], state, rename,
+                             small("Unpair", b"unpairClicked:", p["id"])))
+        for s in stale:
+            state = _desc("⚠ Pair it again to keep syncing")
+            state.setTextColor_(NSColor.systemOrangeColor())
+            rows.append(_row(s["name"], state,
+                             small("Remove", b"removeStaleClicked:", s["id"])))
+        if not rows:
+            rows = [_row("No paired devices yet", "Show a code here, and enter it on the "
+                         "other device.")]
+        page = self._pages["sync"]
+        page.y = self._peers_y
+        self.peers_box = page.card(rows)
+        page.fit()
 
     def removeStaleClicked_(self, sender):
         if not self.engine:
@@ -517,6 +745,7 @@ class SettingsController(NSObject):
 
     # -- actions --------------------------------------------------------
     def checkUpdates_(self, sender):
+        self.select_page("about")
         self.update_status.setStringValue_("Checking…")
 
         def work():
@@ -707,6 +936,10 @@ class SettingsController(NSObject):
         on = bool(self.login_cb.state())
         settings.set_value("start_at_login", on)
         set_login_item(on)
+
+    def themeChanged_(self, sender):
+        settings.set_value("theme_mode", _THEMES[int(sender.indexOfSelectedItem())][0])
+        ui.apply_theme()
 
     def toggleSound_(self, sender):
         settings.set_value("sound_on_copy", bool(self.sound_cb.state()))
